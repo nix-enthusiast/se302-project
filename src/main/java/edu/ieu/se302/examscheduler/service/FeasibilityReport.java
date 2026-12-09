@@ -1,0 +1,25 @@
+package edu.ieu.se302.examscheduler.service;
+
+import java.util.List;
+
+/**
+ * Result of the feasibility pre-check performed before the main search.
+ * Contains the clique-based lower bound and any structural findings.
+ *
+ * <p>Design Document: Section 5.2 — Service Layer<br>
+ * Owner: Hüseyin</p>
+ */
+public class FeasibilityReport {
+
+    /** {@code true} if infeasibility has been proven mathematically. */
+    public boolean provenInfeasible;
+
+    /** Human-readable explanations for each finding. */
+    public List<String> findings;
+
+    /** Size of the largest clique found in the conflict graph. */
+    public int cliqueSize;
+
+    /** Total number of independent-slot capacity units available. */
+    public int independentSlotCapacity;
+}

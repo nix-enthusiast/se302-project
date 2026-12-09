@@ -1,0 +1,27 @@
+package edu.ieu.se302.examscheduler.service;
+
+import edu.ieu.se302.examscheduler.model.Schedule;
+
+/**
+ * Optimisation goal that minimises the number of distinct exam days used.
+ *
+ * <p>Design Document: Section 5.2 — Service Layer<br>
+ * Owner: Deniz</p>
+ */
+public class FewestDaysGoal implements OptimizationGoal {
+
+    @Override
+    public String getName() {
+        throw new UnsupportedOperationException("TODO");
+    }
+
+    @Override
+    public double score(Schedule s) {
+        throw new UnsupportedOperationException("TODO");
+    }
+
+    @Override
+    public RoomPreference roomPreference() {
+        throw new UnsupportedOperationException("TODO");
+    }
+}
