@@ -4,30 +4,22 @@ import edu.ieu.se302.examscheduler.persistence.ClassroomFileParser;
 import edu.ieu.se302.examscheduler.persistence.EnrollmentFileParser;
 import edu.ieu.se302.examscheduler.persistence.FileFormatException;
 import edu.ieu.se302.examscheduler.persistence.ReferenceListParser;
+import edu.ieu.se302.examscheduler.model.Classroom;
+import edu.ieu.se302.examscheduler.model.Course;
+import edu.ieu.se302.examscheduler.model.Student;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-/**
- * Orchestrates the all-or-nothing import of classroom, enrolment, and
- * reference-list files.
- *
- * <p>If any file fails to parse, the previous {@link ImportedData} snapshot
- * is preserved unchanged (Sections 9.2 and 10.2).</p>
- *
- * <p>Design Document: Section 5.2, 9.2 — Service Layer<br>
- * Owner: Fatih</p>
- */
 public class DataImporter {
 
     private final ClassroomFileParser classroomParser;
     private final EnrollmentFileParser enrollmentParser;
     private final ReferenceListParser referenceListParser;
 
-    /**
-     * Creates a DataImporter with the given file-parser collaborators.
-     *
-     * @param cp classroom file parser
-     * @param ep enrolment file parser
-     * @param rp reference-list parser
-     */
     public DataImporter(ClassroomFileParser cp,
                         EnrollmentFileParser ep,
                         ReferenceListParser rp) {
@@ -36,20 +28,57 @@ public class DataImporter {
         this.referenceListParser = rp;
     }
 
-    /**
-     * Attempts to import the files described by {@code request}.
-     *
-     * <p>This is an all-or-nothing operation: if any file parse fails the
-     * method throws {@link FileFormatException} and {@code current} is
-     * returned unchanged by the caller (Sections 9.2 and 10.2).</p>
-     *
-     * @param request import request carrying the file paths to load
-     * @param current the existing imported data (kept on failure)
-     * @return a new {@link ImportedData} snapshot on success
-     * @throws FileFormatException if any file cannot be parsed
-     */
     public ImportedData importFiles(ImportRequest request, ImportedData current)
             throws FileFormatException {
-        throw new UnsupportedOperationException("TODO");
+        if (request == null) throw new FileFormatException("<request>", 0, "Import request is required.");
+
+        Path classroomPath = choose(request.classroomFile(), current == null ? null : current.classroomFile());
+        Path enrollmentPath = choose(request.enrollmentFile(), current == null ? null : current.enrollmentFile());
+        Path studentListPath = choose(request.studentListFile(), current == null ? null : current.studentListFile());
+        Path courseListPath = choose(request.courseListFile(), current == null ? null : current.courseListFile());
+
+        if (classroomPath == null || enrollmentPath == null) {
+            throw new FileFormatException("<import>", 0, "Classroom and enrolment files are required for the first import.");
+        }
+
+        List<Classroom> classrooms = classroomParser.parse(classroomPath);
+        Set<String> studentIds = studentListPath == null ? Set.of() : referenceListParser.parseIds(studentListPath);
+        Set<String> courseCodes = courseListPath == null ? Set.of() : referenceListParser.parseIds(courseListPath);
+        List<Course> courses = enrollmentParser.parse(enrollmentPath, studentIds, courseCodes);
+        Map<String, Integer> priorities = courseListPath == null
+                ? Map.of() : referenceListParser.parsePriorities(courseListPath);
+        for (Course course : courses) {
+            Integer priority = priorities.get(course.getCourseCode());
+            if (priority != null) course.setPriority(priority);
+        }
+
+        Map<String, Student> studentsById = new LinkedHashMap<>();
+        for (Course course : courses) {
+            if (course.getEnrollmentCount() == 0) {
+                throw new FileFormatException(enrollmentPath.getFileName().toString(), 0,
+                        "Course " + course.getCourseCode() + " has no enrolled students.");
+            }
+            List<Student> canonicalStudents = new ArrayList<>();
+            for (Student parsedStudent : course.getEnrolledStudents()) {
+                Student canonical = studentsById.computeIfAbsent(parsedStudent.getStudentId(), Student::new);
+                canonicalStudents.add(canonical);
+                canonical.addCourse(course);
+            }
+            course.getEnrolledStudents().clear();
+            course.getEnrolledStudents().addAll(canonicalStudents);
+        }
+
+        if (studentIds.isEmpty()) studentIds = Set.copyOf(studentsById.keySet());
+        if (courseCodes.isEmpty()) {
+            java.util.LinkedHashSet<String> inferredCodes = new java.util.LinkedHashSet<>();
+            for (Course course : courses) inferredCodes.add(course.getCourseCode());
+            courseCodes = Set.copyOf(inferredCodes);
+        }
+        return new ImportedData(classrooms, courses, new ArrayList<>(studentsById.values()),
+                studentIds, courseCodes, classroomPath, enrollmentPath, studentListPath, courseListPath);
     }
+    private Path choose(Path requested, Path previous) {
+        return requested != null ? requested : previous;
+    }
+
 }
