@@ -1,28 +1,69 @@
 package edu.ieu.se302.examscheduler.persistence;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
-/**
- * Parses a plain-text reference list (one identifier per line) into a
- * {@link Set} of ID strings. Used to load the authoritative student and
- * course code lists before cross-validating the enrolment file.
- *
- * <p>Design Document: Sections 5.3, 6, 10 — Persistence Layer<br>
- * Owner: Fatih</p>
- */
 public class ReferenceListParser {
-
-    /**
-     * Reads all non-blank, non-comment lines from the file and returns
-     * them as a set of identifier strings.
-     *
-     * @param filePath path to the reference list file
-     * @return set of parsed identifiers
-     * @throws FileFormatException if the file cannot be read or contains
-     *                             malformed lines
-     */
     public Set<String> parseIds(Path filePath) throws FileFormatException {
-        throw new UnsupportedOperationException("TODO");
+        if (filePath == null) throw new FileFormatException("<null>", 0, "File path is required.");
+        Set<String> ids = new LinkedHashSet<>();
+        try {
+            var lines = Files.readAllLines(filePath);
+            boolean headerSkipped = false;
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i).trim();
+                if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
+                if (!headerSkipped) { headerSkipped = true; continue; }
+                String[] fields = line.split(";", -1);
+                if (fields.length > 2 || fields[0].trim().isEmpty()) {
+                    throw new FileFormatException(filePath.getFileName().toString(), i + 1,
+                            "Expected one identifier, optionally followed by a priority.");
+                }
+                if (fields.length == 2) {
+                    try { Integer.parseInt(fields[1].trim()); }
+                    catch (NumberFormatException ex) {
+                        throw new FileFormatException(filePath.getFileName().toString(), i + 1,
+                                "Priority must be an integer.");
+                    }
+                }
+                ids.add(fields[0].trim());
+            }
+            if (ids.isEmpty()) throw new FileFormatException(filePath.getFileName().toString(), 0,
+                    "No identifiers found.");
+            return ids;
+        } catch (IOException ex) {
+            throw new FileFormatException(filePath.getFileName().toString(), 0,
+                    "Could not read file: " + ex.getMessage());
+        }
+    }
+
+    /** Reads optional course priorities from CourseCode;Priority records. */
+    public java.util.Map<String, Integer> parsePriorities(Path filePath) throws FileFormatException {
+        if (filePath == null) throw new FileFormatException("<null>", 0, "File path is required.");
+        java.util.Map<String, Integer> priorities = new java.util.LinkedHashMap<>();
+        try {
+            var lines = Files.readAllLines(filePath);
+            boolean headerSkipped = false;
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i).trim();
+                if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
+                if (!headerSkipped) { headerSkipped = true; continue; }
+                String[] fields = line.split(";", -1);
+                if (fields.length == 2 && !fields[1].trim().isEmpty()) {
+                    try { priorities.put(fields[0].trim(), Integer.parseInt(fields[1].trim())); }
+                    catch (NumberFormatException ex) {
+                        throw new FileFormatException(filePath.getFileName().toString(), i + 1,
+                                "Priority must be an integer.");
+                    }
+                }
+            }
+            return priorities;
+        } catch (IOException ex) {
+            throw new FileFormatException(filePath.getFileName().toString(), 0,
+                    "Could not read file: " + ex.getMessage());
+        }
     }
 }
