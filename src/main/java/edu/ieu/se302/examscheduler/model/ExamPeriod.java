@@ -6,27 +6,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/**
- * Defines the exam period: its start date, number of days, and the
- * collection of time slots organised by day.
- *
- * <p>Design Document: Section 5.1 — Domain Model<br>
- * Owner: Fatih</p>
- */
 public class ExamPeriod {
 
     private LocalDate startDate;
     private int numberOfDays;
-    /** Time slots indexed by date, kept in chronological order. */
+
     private Map<LocalDate, List<TimeSlot>> slotsByDay;
     private List<TimeSlot> unavailableSlots;
 
-    /**
-     * Creates a new ExamPeriod.
-     *
-     * @param startDate    first day of the exam period
-     * @param numberOfDays total length of the exam period in days
-     */
     public ExamPeriod(LocalDate startDate, int numberOfDays) {
         this.startDate = startDate;
         this.numberOfDays = numberOfDays;
@@ -34,20 +21,28 @@ public class ExamPeriod {
         this.unavailableSlots = new ArrayList<>();
     }
 
-    /**
-     * Copy constructor — produces an independent deep copy of {@code other}.
-     * Used by {@code RelaxationPolicy} (ASM-10) to try relaxed variants
-     * without modifying the original period.
-     *
-     * @param other the exam period to copy
-     */
     public ExamPeriod(ExamPeriod other) {
-        throw new UnsupportedOperationException("TODO");
+        if (other == null) throw new IllegalArgumentException("ExamPeriod cannot be null.");
+        this.startDate = other.startDate;
+        this.numberOfDays = other.numberOfDays;
+        this.slotsByDay = new TreeMap<>();
+        this.unavailableSlots = new ArrayList<>();
+        Map<TimeSlot, TimeSlot> copies = new java.util.IdentityHashMap<>();
+        for (Map.Entry<LocalDate, List<TimeSlot>> entry : other.slotsByDay.entrySet()) {
+            List<TimeSlot> daySlots = new ArrayList<>();
+            for (TimeSlot original : entry.getValue()) {
+                TimeSlot copy = copySlot(original);
+                copies.put(original, copy);
+                daySlots.add(copy);
+            }
+            this.slotsByDay.put(entry.getKey(), daySlots);
+        }
+        for (TimeSlot unavailable : other.unavailableSlots) {
+            TimeSlot copy = copies.computeIfAbsent(unavailable, ExamPeriod::copySlot);
+            this.unavailableSlots.add(copy);
+            copy.setAvailable(false);
+        }
     }
-
-    // -------------------------------------------------------------------------
-    // Getters
-    // -------------------------------------------------------------------------
 
     public LocalDate getStartDate() {
         return startDate;
@@ -73,40 +68,41 @@ public class ExamPeriod {
         return unavailableSlots;
     }
 
-    // -------------------------------------------------------------------------
-    // Mutations
-    // -------------------------------------------------------------------------
-
-    /**
-     * Extends the exam period by one day (appends the next calendar day).
-     */
     public void addDay() {
-        throw new UnsupportedOperationException("TODO");
+        LocalDate nextDate = startDate.plusDays(numberOfDays);
+        LocalDate previousDate = nextDate.minusDays(1);
+        List<TimeSlot> previousSlots = slotsByDay.getOrDefault(previousDate, List.of());
+        List<TimeSlot> nextSlots = new ArrayList<>();
+        for (TimeSlot previous : previousSlots) {
+            TimeSlot copied = new TimeSlot(nextDate, previous.getSlotIndex(), previous.getStartTime());
+            nextSlots.add(copied);
+        }
+        slotsByDay.put(nextDate, nextSlots);
+        numberOfDays++;
     }
 
-    /**
-     * Adds a time slot to the specified day's slot list.
-     *
-     * @param d the target date
-     * @param s the slot to add
-     */
     public void addSlotToDay(LocalDate d, TimeSlot s) {
-        throw new UnsupportedOperationException("TODO");
+        if (d == null || s == null) throw new IllegalArgumentException("Date and time slot are required.");
+        slotsByDay.computeIfAbsent(d, ignored -> new ArrayList<>()).add(s);
     }
 
-    /**
-     * Marks a slot as unavailable and records it in the unavailable list.
-     *
-     * @param s the slot to mark
-     */
     public void markUnavailable(TimeSlot s) {
-        throw new UnsupportedOperationException("TODO");
+        if (s == null) throw new IllegalArgumentException("Time slot cannot be null.");
+        s.setAvailable(false);
+        if (!unavailableSlots.contains(s)) unavailableSlots.add(s);
     }
 
-    /**
-     * Returns all slots across all days that are still marked as available.
-     */
     public List<TimeSlot> getAllAvailableSlots() {
-        throw new UnsupportedOperationException("TODO");
+        List<TimeSlot> available = new ArrayList<>();
+        for (List<TimeSlot> daySlots : slotsByDay.values()) {
+            for (TimeSlot slot : daySlots) if (slot.isAvailable()) available.add(slot);
+        }
+        return available;
     }
+    private static TimeSlot copySlot(TimeSlot original) {
+        TimeSlot copy = new TimeSlot(original.getDate(), original.getSlotIndex(), original.getStartTime());
+        copy.setAvailable(original.isAvailable());
+        return copy;
+    }
+
 }

@@ -1,33 +1,17 @@
 package edu.ieu.se302.examscheduler.model;
 
-/**
- * Represents a physical classroom that can host an exam.
- *
- * <p>Design Document: Section 5.1 — Domain Model<br>
- * Owner: Fatih</p>
- */
 public class Classroom {
 
     private String roomId;
     private final int capacity;
     private String buildingBlock;
-    /** Optional floor information (OFR1). */
+    /** optional floor information (OFR1). */
     private int floor;
 
-    /**
-     * Creates a new Classroom.
-     *
-     * @param roomId   unique room identifier
-     * @param capacity maximum number of seats
-     */
     public Classroom(String roomId, int capacity) {
         this.roomId = roomId;
         this.capacity = capacity;
     }
-
-    // -------------------------------------------------------------------------
-    // Getters / setters
-    // -------------------------------------------------------------------------
 
     public String getRoomId() {
         return roomId;
@@ -57,17 +41,9 @@ public class Classroom {
         this.floor = floor;
     }
 
-    // -------------------------------------------------------------------------
-    // Computed
-    // -------------------------------------------------------------------------
-
-    /**
-     * Returns {@code true} if this classroom is in the same building block
-     * and on the same floor as {@code c}.
-     *
-     * @param c the other classroom to compare
-     */
     public boolean isSameBlockAndFloor(Classroom c) {
-        throw new UnsupportedOperationException("TODO");
+        return c != null && buildingBlock != null && !buildingBlock.isBlank()
+                && c.buildingBlock != null && !c.buildingBlock.isBlank()
+                && buildingBlock.equals(c.buildingBlock) && floor == c.floor;
     }
 }
