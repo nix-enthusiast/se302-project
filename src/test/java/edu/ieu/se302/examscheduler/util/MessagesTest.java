@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for {@link Messages} — verifies that placeholder methods produce
- * strings containing the supplied values.
+ * strings containing the supplied values and correct rule-ID prefixes.
  */
 class MessagesTest {
 
@@ -54,16 +54,79 @@ class MessagesTest {
         assertTrue(msg.contains("/path/to/file not found"));
     }
 
+    // -------------------------------------------------------------------------
+    // FR8 messages
+    // -------------------------------------------------------------------------
+
     @Test
-    void fr8MessageContainsStudentAndDate() {
-        String msg = Messages.fr8ConsecutiveExams("Std_001", "2026-01-15");
-        assertTrue(msg.contains("Std_001"));
-        assertTrue(msg.contains("2026-01-15"));
+    void fr8CourseMissingContainsCourseAndRuleId() {
+        String msg = Messages.fr8CourseMissing("SE302");
+        assertTrue(msg.contains("SE302"));
         assertTrue(msg.contains("FR8"));
     }
 
     @Test
-    void fr9MessageContainsStudentDateAndCount() {
+    void fr8CourseScheduledMoreThanOnceContainsCourseAndRuleId() {
+        String msg = Messages.fr8CourseScheduledMoreThanOnce("CE221");
+        assertTrue(msg.contains("CE221"));
+        assertTrue(msg.contains("FR8"));
+    }
+
+    @Test
+    void fr8SlotNotAvailableContainsSlotAndRuleId() {
+        String msg = Messages.fr8SlotNotAvailable("2026-01-15 09:00");
+        assertTrue(msg.contains("2026-01-15 09:00"));
+        assertTrue(msg.contains("FR8"));
+    }
+
+    @Test
+    void fr8CapacityExceededContainsAllValuesAndRuleId() {
+        String msg = Messages.fr8CapacityExceeded("SE302", "R07", 110, 100);
+        assertTrue(msg.contains("SE302"));
+        assertTrue(msg.contains("R07"));
+        assertTrue(msg.contains("110"));
+        assertTrue(msg.contains("100"));
+        assertTrue(msg.contains("FR8"));
+    }
+
+    @Test
+    void fr8RoomUsedByMultipleExamsContainsRoomSlotAndRuleId() {
+        String msg = Messages.fr8RoomUsedByMultipleExams("R03", "2026-01-15 slot 0");
+        assertTrue(msg.contains("R03"));
+        assertTrue(msg.contains("2026-01-15 slot 0"));
+        assertTrue(msg.contains("FR8"));
+    }
+
+    @Test
+    void fr8StudentNotInExactlyOneRoomContainsStudentCourseAndRuleId() {
+        String msg = Messages.fr8StudentNotInExactlyOneRoom("Std_001", "SE302");
+        assertTrue(msg.contains("Std_001"));
+        assertTrue(msg.contains("SE302"));
+        assertTrue(msg.contains("FR8"));
+    }
+
+    // -------------------------------------------------------------------------
+    // FR9 messages
+    // -------------------------------------------------------------------------
+
+    @Test
+    void fr9SameSlotContainsStudentSlotAndRuleId() {
+        String msg = Messages.fr9SameSlot("Std_001", "2026-01-15 slot 0");
+        assertTrue(msg.contains("Std_001"));
+        assertTrue(msg.contains("2026-01-15 slot 0"));
+        assertTrue(msg.contains("FR9"));
+    }
+
+    @Test
+    void fr9ConsecutiveExamsContainsStudentDateAndRuleId() {
+        String msg = Messages.fr9ConsecutiveExams("Std_001", "2026-01-15");
+        assertTrue(msg.contains("Std_001"));
+        assertTrue(msg.contains("2026-01-15"));
+        assertTrue(msg.contains("FR9"));
+    }
+
+    @Test
+    void fr9TooManyExamsPerDayContainsStudentDateCountAndRuleId() {
         String msg = Messages.fr9TooManyExamsPerDay("Std_002", "2026-01-16", 3);
         assertTrue(msg.contains("Std_002"));
         assertTrue(msg.contains("2026-01-16"));
@@ -71,26 +134,20 @@ class MessagesTest {
         assertTrue(msg.contains("FR9"));
     }
 
-    @Test
-    void capacityExceededContainsAllValues() {
-        String msg = Messages.capacityExceeded("SE302", "R07", 110, 100);
-        assertTrue(msg.contains("SE302"));
-        assertTrue(msg.contains("R07"));
-        assertTrue(msg.contains("110"));
-        assertTrue(msg.contains("100"));
-    }
+    // -------------------------------------------------------------------------
+    // OFR1 message
+    // -------------------------------------------------------------------------
 
     @Test
-    void courseScheduledMoreThanOnceContainsCourse() {
-        String msg = Messages.courseScheduledMoreThanOnce("CE221");
+    void oFr1RoomsNotSameBlockAndFloorContainsCourseAndRuleId() {
+        String msg = Messages.oFr1RoomsNotSameBlockAndFloor("CE221");
         assertTrue(msg.contains("CE221"));
+        assertTrue(msg.contains("OFR1"));
     }
 
-    @Test
-    void slotNotAvailableContainsSlotDescription() {
-        String msg = Messages.slotNotAvailable("2026-01-15 09:00");
-        assertTrue(msg.contains("2026-01-15 09:00"));
-    }
+    // -------------------------------------------------------------------------
+    // Constants
+    // -------------------------------------------------------------------------
 
     @Test
     void constantsAreNonNull() {
