@@ -116,6 +116,9 @@ public class ConstraintChecker {
     public ValidationReport check(Schedule schedule,
                                    ImportedData data,
                                    SchedulingOptions options) {
+        if (schedule == null) throw new IllegalArgumentException("schedule must not be null");
+        if (data == null)     throw new IllegalArgumentException("data must not be null");
+
         ValidationReport report = new ValidationReport();
 
         checkFR8CourseScheduling(schedule, data, report);
