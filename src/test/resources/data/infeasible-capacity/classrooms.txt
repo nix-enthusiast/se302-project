@@ -1,0 +1,5 @@
+ClassroomID;Capacity
+R01;30
+R02;40
+R03;50
+R04;60
