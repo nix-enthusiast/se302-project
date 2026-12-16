@@ -3,11 +3,346 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AESS Help</title>
+    <title>AESS Help — Offline User Manual</title>
+    <link rel="stylesheet" href="help.css">
 </head>
 <body>
-    <h1>AESS Help</h1>
-    <p>Welcome to the Automated Exam Scheduling System (AESS) help pages.</p>
-    <p><em>Emre will fill in this content.</em></p>
+<div class="layout">
+    <aside class="sidebar" aria-label="Help contents">
+        <div class="brand">
+            <div class="brand-title">AESS Help</div>
+            <div class="brand-sub">Offline User Manual &middot; v1.0.0</div>
+        </div>
+        <div class="nav-heading">Contents</div>
+        <ul class="nav-list">
+            <li><button type="button" class="nav-link active" data-target="sec-formats">Input file formats</button></li>
+            <li><button type="button" class="nav-link" data-target="sec-schedule">Creating a schedule</button></li>
+            <li><button type="button" class="nav-link" data-target="sec-views">Timetable views</button></li>
+            <li><button type="button" class="nav-link" data-target="sec-save">Saving and exporting</button></li>
+            <li><button type="button" class="nav-link" data-target="sec-troubleshooting">Troubleshooting</button></li>
+        </ul>
+        <div class="sidebar-footer">
+            Automated Exam Scheduling System<br>
+            Standalone Offline Edition (Windows 10/11)
+        </div>
+    </aside>
+
+    <main class="content">
+        <!-- SECTION 1: INPUT FILE FORMATS -->
+        <section id="sec-formats" class="section active">
+            <h1>Input file formats</h1>
+            <p>
+                AESS reads plain-text input files encoded in <strong>UTF-8</strong>. Blank lines and leading or trailing
+                spaces are ignored during import. You must import a <strong>classroom file</strong> and a
+                <strong>course enrollment file</strong> before generating a timetable. Two optional reference lists
+                (valid student IDs and valid course codes) may also be imported for cross-checking.
+            </p>
+
+            <h2>1. Classroom file (required)</h2>
+            <p>
+                Line 1 is treated as a header line and skipped. Every following non-blank line specifies one
+                classroom ID and its seating capacity (a positive whole number), separated by either a semicolon
+                (<code>;</code>) or a colon (<code>:</code>).
+            </p>
+            <pre>ClassroomID;Capacity
+C203;40
+C204:30
+M504;60</pre>
+            <ul>
+                <li>Duplicate classroom IDs are rejected.</li>
+                <li>Zero, negative, or non-numeric capacities are rejected.</li>
+                <li>
+                    <strong>Optional building/floor metadata:</strong> When a classroom ID matches the pattern
+                    <code>&lt;Block&gt;&lt;Floor&gt;&lt;Room&gt;</code> (for example <code>C203</code> = Block C,
+                    Floor 2), AESS automatically derives its building block and floor for the optional same-floor
+                    room restriction. Classrooms without this pattern are still imported normally.
+                </li>
+            </ul>
+
+            <h2>2. Course enrollment file (required)</h2>
+            <p>
+                Consists of repeating two-line blocks. The first line contains the course code; the second line lists
+                the enrolled student IDs separated by commas inside square brackets (<code>[ ]</code>). Quotes around
+                student IDs are optional and removed automatically.
+            </p>
+            <pre>SE302
+['Std_ID_001', 'Std_ID_002', 'Std_ID_003']
+
+CENG201
+['Std_ID_002', 'Std_ID_004']</pre>
+            <ul>
+                <li>Duplicate course codes in the same file are rejected.</li>
+                <li>Duplicate student IDs within the same course are rejected.</li>
+                <li>Courses with an empty student list (<code>[]</code>) are rejected.</li>
+            </ul>
+
+            <h2>3. Optional reference lists (students &amp; courses)</h2>
+            <p>
+                You may optionally import a valid student ID list and/or a valid course code list. Line 1 is skipped as
+                a header, followed by one identifier per non-blank line. When provided, every course code and student ID
+                in the enrollment file must appear in the corresponding reference list.
+            </p>
+            <pre># Valid students list (optional)
+StudentID
+Std_ID_001
+Std_ID_002
+
+# Valid courses list (optional; priority is optional)
+CourseCode
+SE302;1
+CENG201</pre>
+            <p>
+                In the optional course list, an entry may optionally include a numeric priority after a semicolon
+                (<code>CourseCode;Priority</code>, where lower numbers indicate earlier preferred placement when
+                priority optimization is enabled).
+            </p>
+
+            <div class="callout callout-info">
+                <strong>Safe transactional import:</strong> If any file contains a formatting, capacity, duplicate, or
+                reference error, AESS reports the exact file name and line number, rejects the erroneous import
+                completely, stays open, and preserves your previously accepted data and timetable. After a successful
+                re-import, any previous timetable is cleared so outdated results cannot be saved or exported.
+            </div>
+        </section>
+
+        <!-- SECTION 2: CREATING A SCHEDULE -->
+        <section id="sec-schedule" class="section">
+            <h1>Creating a schedule</h1>
+            <p>
+                Follow these five steps to produce a conflict-free, independently validated examination timetable:
+            </p>
+            <ol>
+                <li><strong>Import data:</strong> Select <em>File &rarr; Import / Re-import Data</em> (or click
+                    <strong>Import data</strong>), browse for the required classroom and course enrollment files
+                    (plus optional reference lists if available), and click <strong>Import</strong>.</li>
+                <li><strong>Configure the exam period:</strong> Select <em>Schedule &rarr; Exam Period Settings</em>
+                    (or click <strong>Exam period</strong>). Set the start date, number of days, and the available
+                    time slots and start times for each day, then click <strong>Apply</strong>.</li>
+                <li><strong>Generate:</strong> Click <strong>Generate</strong> (or select
+                    <em>Schedule &rarr; Generate</em>). AESS builds the student conflict graph, assigns time slots
+                    and rooms, and runs an independent full validation pass.</li>
+                <li><strong>Review the timetable:</strong> Inspect the validated timetable using the four views
+                    (Classroom, Student, Course, and Day / slot).</li>
+                <li><strong>Save or export:</strong> Save the timetable locally as JSON or export it as a CSV
+                    spreadsheet.</li>
+            </ol>
+
+            <h2>Exam period &amp; fixed slot duration</h2>
+            <p>
+                Every configured exam slot has a fixed duration of <strong>120 minutes</strong>, and each exam occupies
+                exactly one slot. Because exams on the same day cannot overlap, start times configured on the same day
+                must be at least two hours apart.
+            </p>
+
+            <h2>Mandatory scheduling rules (never relaxed)</h2>
+            <p>
+                Every generated timetable is verified independently by AESS before it can be displayed, saved, or
+                exported. The following institutional rules are strictly enforced and are never relaxed:
+            </p>
+            <table>
+                <thead>
+                <tr>
+                    <th>Rule</th>
+                    <th>Description</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td><strong>One exam per course</strong></td>
+                    <td>Every imported course has exactly one exam, and all enrolled students take it simultaneously in the same time slot.</td>
+                </tr>
+                <tr>
+                    <td><strong>No student overlap</strong></td>
+                    <td>No student is scheduled for two exams in the same or overlapping time slots.</td>
+                </tr>
+                <tr>
+                    <td><strong>No consecutive same-day exams</strong></td>
+                    <td>At least one full free time slot separates any two exams of the same student on the same day. The last slot of one day and the first slot of the next day are <em>not</em> consecutive.</td>
+                </tr>
+                <tr>
+                    <td><strong>Maximum two exams per day</strong></td>
+                    <td>No student is assigned more than two exams on any single calendar day.</td>
+                </tr>
+                <tr>
+                    <td><strong>Room capacity &amp; exclusivity</strong></td>
+                    <td>No room holds two exams in the same slot, no room exceeds its seating capacity, and every student is assigned to a specific room. Courses larger than one room are split across multiple rooms in the same slot.</td>
+                </tr>
+                <tr>
+                    <td><strong>Configured period only</strong></td>
+                    <td>Exams are placed only in available slots of the configured exam period.</td>
+                </tr>
+                </tbody>
+            </table>
+
+            <h2>Optional extensions (when enabled)</h2>
+            <ul>
+                <li><strong>Same block &amp; floor restriction:</strong> Keeps all classrooms assigned to a split exam on the same building block and floor (requires location metadata in room IDs).</li>
+                <li><strong>Optimization goal:</strong> Improves an already valid timetable (balanced spread, fewer days, fewer rooms, fewer unused seats, or priority order) without breaking any mandatory rule.</li>
+                <li><strong>Unavailable periods:</strong> Marks entire days or specific time intervals as blocked before scheduling.</li>
+                <li><strong>Compare alternatives:</strong> Generates and filters multiple validated timetables (including exam-free intervals) and reports whether the search was exhaustive or partial.</li>
+            </ul>
+        </section>
+
+        <!-- SECTION 3: TIMETABLE VIEWS -->
+        <section id="sec-views" class="section">
+            <h1>Timetable views</h1>
+            <p>
+                Once a timetable passes validation, all four views become enabled in the main window and under the
+                <strong>View</strong> menu. All views read from the same validated schedule, so switching between views
+                never regenerates the timetable and guarantees consistent room and time assignments.
+            </p>
+
+            <table>
+                <thead>
+                <tr>
+                    <th>View</th>
+                    <th>How to use</th>
+                    <th>Displayed details</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td><strong>Classroom</strong></td>
+                    <td>Select a classroom ID from the drop-down list.</td>
+                    <td>All exams assigned to that classroom with date, slot index, start time, course code, assigned student count, and total room capacity.</td>
+                </tr>
+                <tr>
+                    <td><strong>Student</strong></td>
+                    <td>Search or select a student ID.</td>
+                    <td>The student's exams in chronological date and time order, showing each exam's course code and the <em>specific individual classroom</em> assigned to that student.</td>
+                </tr>
+                <tr>
+                    <td><strong>Course</strong></td>
+                    <td>Search or select a course code.</td>
+                    <td>Exam date, start time, 120-minute duration, total enrolled students, and one row per assigned classroom with its student count and seating capacity.</td>
+                </tr>
+                <tr>
+                    <td><strong>Day / slot</strong></td>
+                    <td>Select a date and optionally filter by a single slot or <em>All slots</em>.</td>
+                    <td>All exams scheduled in the selected day and slot along with their assigned classrooms. Empty slots and blocked slots are clearly distinguished.</td>
+                </tr>
+                </tbody>
+            </table>
+
+            <div class="callout callout-info">
+                <strong>Updating source files:</strong> If you edit your classroom or enrollment text files outside AESS
+                and re-import them, the four views are disabled until you click <strong>Generate</strong> to create a
+                new validated timetable for the updated dataset.
+            </div>
+        </section>
+
+        <!-- SECTION 4: SAVING AND EXPORTING -->
+        <section id="sec-save" class="section">
+            <h1>Saving and exporting</h1>
+            <p>
+                <strong>Save</strong> and <strong>Export CSV</strong> are enabled only when a validated timetable is
+                currently active. Before writing any file, AESS re-validates the timetable against every mandatory rule.
+            </p>
+
+            <h2>Save timetable (local JSON)</h2>
+            <p>
+                Select <em>File &rarr; Save Timetable</em> (or click <strong>Save</strong>) to store the complete exam
+                period, scheduled exams, classroom allocations, and individual student assignments in a local
+                <code>.json</code> file.
+            </p>
+
+            <h2>Export CSV (spreadsheet format)</h2>
+            <p>
+                Select <em>File &rarr; Export CSV</em> (or click <strong>Export CSV</strong>) to export a UTF-8
+                comma-separated file with English column headings that opens directly in Microsoft Excel or LibreOffice
+                Calc. Courses split across multiple classrooms produce one row per classroom:
+            </p>
+            <pre>Date,Slot,StartTime,CourseCode,ClassroomID,AssignedStudentCount
+2026-12-14,1,09:00,SE302,C203,38
+2026-12-14,1,09:00,SE302,C204,12</pre>
+
+            <h2>File locations and permissions</h2>
+            <ul>
+                <li><strong>Default save &amp; export folder:</strong> The file dialog opens in
+                    <code>%USERPROFILE%\Documents\</code> by default, and you may choose any writable folder.</li>
+                <li><strong>Application data &amp; logs:</strong> Stored automatically under
+                    <code>%LOCALAPPDATA%\AESS\</code>.</li>
+                <li><strong>Installation folder:</strong> <code>C:\Program Files\AESS\</code> is read-only for standard
+                    Windows accounts; do not save timetable outputs inside the installation directory.</li>
+            </ul>
+        </section>
+
+        <!-- SECTION 5: TROUBLESHOOTING -->
+        <section id="sec-troubleshooting" class="section">
+            <h1>Troubleshooting</h1>
+
+            <h2>Import rejected with file name and line number</h2>
+            <p>
+                Check the exact physical line number reported in the error dialog (blank lines are counted):
+            </p>
+            <ul>
+                <li><strong>Classroom file:</strong> Ensure line 1 is a header, each data line uses <code>;</code> or
+                    <code>:</code>, the capacity is a positive integer, and no classroom ID is repeated.</li>
+                <li><strong>Enrollment file:</strong> Ensure each course code is followed by a student list enclosed in
+                    <code>[ ]</code>, the list is not empty, and no course code or student ID in the same course is
+                    duplicated.</li>
+                <li><strong>Unknown student or course ID:</strong> If optional reference lists are loaded, verify that
+                    all IDs in the enrollment file exist in the reference lists (matching case and spelling).</li>
+            </ul>
+            <p>
+                After fixing the external text file, open <strong>Import data</strong> again and re-import. Your
+                previously valid data remains intact while you fix the error.
+            </p>
+
+            <h2>"No valid timetable was found" (infeasible exam period)</h2>
+            <p>
+                AESS never displays an invalid or incomplete timetable. When no valid schedule fits the configured
+                window, the dialog reports the reason and lists unscheduled courses where known.
+            </p>
+            <div class="callout callout-warn">
+                <strong>Common example (dense conflicts):</strong> On a day with 4 exam slots, the no-consecutive-slots
+                rule allows at most <strong>2 pairwise conflicting exams per day</strong> (e.g., Slot 1 and Slot 3).
+                Therefore, 20 mutually conflicting courses require at least <strong>20 / 2 = 10 days</strong> (with 4
+                slots per day). A 5-day &times; 4-slot period offers only 10 non-consecutive slots and is mathematically
+                infeasible; click <strong>Edit period</strong>, add days or slots as suggested, and click
+                <strong>Generate</strong> again.
+            </div>
+            <ul>
+                <li><strong>Search limit reached:</strong> If the dialog states that the search stopped before checking
+                    all possibilities, extending the exam period by adding days or slots usually resolves scheduling
+                    immediately.</li>
+                <li><strong>Insufficient room capacity:</strong> Check whether any single course has more enrolled
+                    students than the combined seating capacity of all classrooms (or of a single building block and
+                    floor if the optional same-floor restriction is turned on).</li>
+            </ul>
+
+            <h2>Cannot save or export to a folder</h2>
+            <p>
+                If Windows reports a permission error or file lock, make sure the target CSV file is not currently open
+                in Excel and save into <code>Documents</code> or another user-writable directory. A write failure never
+                modifies or clears the active timetable in memory.
+            </p>
+        </section>
+    </main>
+</div>
+
+<script>
+    (function () {
+        var links = document.querySelectorAll(".nav-link");
+        var sections = document.querySelectorAll(".section");
+
+        function activate(targetId) {
+            for (var i = 0; i < links.length; i++) {
+                var isMatch = links[i].getAttribute("data-target") === targetId;
+                links[i].classList.toggle("active", isMatch);
+            }
+            for (var j = 0; j < sections.length; j++) {
+                sections[j].classList.toggle("active", sections[j].id === targetId);
+            }
+            window.scrollTo(0, 0);
+        }
+
+        for (var i = 0; i < links.length; i++) {
+            links[i].addEventListener("click", function () {
+                activate(this.getAttribute("data-target"));
+            });
+        }
+    })();
+</script>
 </body>
 </html>

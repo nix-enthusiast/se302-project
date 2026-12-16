@@ -1,0 +1,260 @@
+/* AESS Offline Help Stylesheet - Zero external dependencies (NFR3) */
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+:root {
+    --bg: #f6f8fa;
+    --surface: #ffffff;
+    --sidebar-bg: #eef3f6;
+    --border: #d5dfe6;
+    --primary: #1f4e5f;
+    --primary-dark: #163a47;
+    --accent: #e07a2f;
+    --text: #1f2933;
+    --muted: #52606d;
+    --code-bg: #f0f4f8;
+    --warn-bg: #fff8eb;
+    --warn-border: #e07a2f;
+    --info-bg: #edf5f8;
+    --info-border: #1f4e5f;
+}
+
+html, body {
+    height: 100%;
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--text);
+    background-color: var(--bg);
+}
+
+.layout {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* Left Contents Navigation (matches Design Document Figure 8.10) */
+.sidebar {
+    width: 240px;
+    flex-shrink: 0;
+    background-color: var(--sidebar-bg);
+    border-right: 1px solid var(--border);
+    padding: 20px 14px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+}
+
+.brand {
+    padding: 0 8px 14px 8px;
+    margin-bottom: 14px;
+    border-bottom: 2px solid var(--primary);
+}
+
+.brand-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--primary);
+    letter-spacing: 0.3px;
+}
+
+.brand-sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+}
+
+.nav-heading {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--muted);
+    padding: 4px 10px 8px 10px;
+}
+
+.nav-list {
+    list-style: none;
+}
+
+.nav-list li {
+    margin-bottom: 4px;
+}
+
+.nav-link {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 9px 12px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.nav-link:hover {
+    background-color: #dde7ee;
+}
+
+.nav-link.active {
+    background-color: var(--primary);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.sidebar-footer {
+    margin-top: 24px;
+    padding: 12px 10px 0 10px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+/* Main Content Area */
+.content {
+    flex: 1;
+    padding: 28px 36px 48px 36px;
+    max-width: 920px;
+    background-color: var(--surface);
+}
+
+.section {
+    display: none;
+}
+
+.section.active {
+    display: block;
+}
+
+h1 {
+    font-size: 22px;
+    color: var(--primary);
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--border);
+}
+
+h2 {
+    font-size: 16px;
+    color: var(--primary-dark);
+    margin-top: 22px;
+    margin-bottom: 8px;
+}
+
+h3 {
+    font-size: 14px;
+    color: var(--text);
+    margin-top: 14px;
+    margin-bottom: 6px;
+}
+
+p {
+    margin-bottom: 10px;
+}
+
+ul, ol {
+    margin: 6px 0 14px 22px;
+}
+
+li {
+    margin-bottom: 5px;
+}
+
+code {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 12.5px;
+    background-color: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: #163a47;
+}
+
+pre {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    background-color: var(--code-bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--primary);
+    border-radius: 4px;
+    padding: 12px 14px;
+    margin: 8px 0 14px 0;
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 10px 0 16px 0;
+    font-size: 13px;
+}
+
+th, td {
+    border: 1px solid var(--border);
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    background-color: var(--sidebar-bg);
+    color: var(--primary-dark);
+    font-weight: 600;
+}
+
+.callout {
+    padding: 11px 14px;
+    border-radius: 4px;
+    margin: 12px 0 16px 0;
+    font-size: 13.5px;
+}
+
+.callout-info {
+    background-color: var(--info-bg);
+    border-left: 4px solid var(--info-border);
+}
+
+.callout-warn {
+    background-color: var(--warn-bg);
+    border-left: 4px solid var(--warn-border);
+}
+
+.callout strong {
+    color: var(--primary-dark);
+}
+
+.badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background-color: var(--sidebar-bg);
+    color: var(--primary);
+    border: 1px solid var(--border);
+}
+
+@media (max-width: 720px) {
+    .layout {
+        flex-direction: column;
+    }
+    .sidebar {
+        width: 100%;
+        height: auto;
+        position: static;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+    }
+    .content {
+        padding: 20px;
+    }
+}
