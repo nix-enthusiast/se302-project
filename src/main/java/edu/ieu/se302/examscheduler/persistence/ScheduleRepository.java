@@ -89,7 +89,6 @@ public class ScheduleRepository {
                     schedule.getExams().add(exam);
                 }
             }
-            schedule.setValid(true);
             return schedule;
         } catch (IOException ex) {
             throw new UncheckedIOException("Could not load schedule from " + sourcePath, ex);

@@ -98,12 +98,15 @@ public class PeriodSettingsController {
         }
         error.setText("");
         LocalDate selected = dates.getSelectionModel().getSelectedItem();
+        LocalDate prevFirst = dates.getItems().isEmpty() ? null : dates.getItems().get(0);
         List<LocalDate> range = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             range.add(first.plusDays(i));
         }
         dates.getItems().setAll(range);
-        dates.getSelectionModel().select(range.contains(selected) ? selected : first);
+        boolean startChanged = !first.equals(prevFirst);
+        dates.getSelectionModel().select(
+                !startChanged && range.contains(selected) ? selected : first);
         dates.scrollTo(dates.getSelectionModel().getSelectedIndex());
     }
 
