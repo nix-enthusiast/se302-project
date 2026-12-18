@@ -23,7 +23,7 @@
                 </Menu>
                 <Menu fx:id="viewMenu" text="_View"/>
                 <Menu text="_Help">
-                    <MenuItem text="Help" disable="true"/>
+                    <MenuItem text="Help" onAction="#openHelp"/>
                 </Menu>
             </MenuBar>
             <ToolBar>

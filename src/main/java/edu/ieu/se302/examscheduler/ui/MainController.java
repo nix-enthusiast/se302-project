@@ -155,6 +155,11 @@ public class MainController {
     }
 
     @FXML
+    private void openHelp() {
+        showDialog("HelpView", "Help", (HelpController controller) -> {});
+    }
+
+    @FXML
     private void exit() {
         status.getScene().getWindow().hide();
     }
