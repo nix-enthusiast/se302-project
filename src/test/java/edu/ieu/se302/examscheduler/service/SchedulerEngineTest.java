@@ -435,4 +435,67 @@ class SchedulerEngineTest {
         assertEquals(2, e.filterByFreeInterval(all, null, LocalDateTime.of(MONDAY, LocalTime.NOON)).size());
         assertTrue(e.filterByFreeInterval(null, null, null).isEmpty());
     }
+
+    // =========================================================================
+    // Optimization-goal safety (OFR2 not implemented — goals must stay unreachable)
+    // =========================================================================
+
+    /**
+     * With the default {@link SchedulingOptions} the goal field is {@code null}, so
+     * {@link SchedulerEngine} must never call any method on an {@link OptimizationGoal}
+     * and must never invoke {@link edu.ieu.se302.examscheduler.service.ScheduleOptimizer}.
+     *
+     * <p>If this test fails it means either (a) the default options now include a stub
+     * goal that throws, or (b) the engine started calling goal methods unconditionally.</p>
+     */
+    @Test
+    void defaultOptions_goalIsNull_generationNeverCallsAnyOptimizationGoalMethod() throws Exception {
+        SchedulingOptions opts = new SchedulingOptions();
+        assertNull(opts.getGoal(), "default SchedulingOptions must have goal=null");
+
+        // Run a full generation. Any call into a stub OptimizationGoal would throw
+        // UnsupportedOperationException and surface here as a test failure.
+        ImportedData d = load("feasible");
+        SchedulingResult result = engine().generate(d, new ExamPeriod(MONDAY, 10), opts, () -> false);
+
+        assertEquals(SchedulingResult.Status.SUCCESS, result.status,
+                "generation with default options (goal=null) must succeed without touching any OptimizationGoal");
+    }
+
+    /**
+     * When a goal IS set the engine reads {@link OptimizationGoal#roomPreference()} exactly
+     * once (to pick the room-assignment strategy).  It never calls {@link OptimizationGoal#score}
+     * — that is reserved for {@code ScheduleOptimizer}, which is not invoked by the engine.
+     *
+     * <p>This test documents the boundary: only {@code roomPreference()} is called by the
+     * engine; the scorer and the optimizer are never touched during normal generation.</p>
+     */
+    @Test
+    void engineReadsRoomPreferenceOnce_andNeverCallsScore_whenGoalIsSet() throws Exception {
+        boolean[] roomPreferenceCalled = {false};
+        boolean[] scoreCalled = {false};
+        OptimizationGoal spy = new OptimizationGoal() {
+            @Override public String getName() { return "spy"; }
+            @Override public RoomPreference roomPreference() {
+                roomPreferenceCalled[0] = true;
+                return RoomPreference.MIN_WASTE;
+            }
+            @Override public double score(Schedule s) {
+                scoreCalled[0] = true;
+                return 0;
+            }
+        };
+
+        SchedulingOptions opts = new SchedulingOptions();
+        opts.setGoal(spy);
+
+        ImportedData d = load("feasible");
+        SchedulingResult result = engine().generate(d, new ExamPeriod(MONDAY, 10), opts, () -> false);
+
+        assertEquals(SchedulingResult.Status.SUCCESS, result.status);
+        assertTrue(roomPreferenceCalled[0],
+                "SchedulerEngine must read goal.roomPreference() when a goal is configured");
+        assertFalse(scoreCalled[0],
+                "SchedulerEngine must never call goal.score() — ScheduleOptimizer is not invoked by the engine");
+    }
 }
