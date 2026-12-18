@@ -9,3 +9,9 @@ out/
 .classpath
 .DS_Store
 Thumbs.db
+
+# Nix
+result
+result-*
+.direnv/
+.envrc
