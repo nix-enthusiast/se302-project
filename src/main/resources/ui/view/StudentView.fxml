@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<SplitPane dividerPositions="0.25" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="edu.ieu.se302.examscheduler.ui.StudentViewController">
+    <ListView fx:id="studentList"/>
+    <TableView fx:id="table" tableMenuButtonVisible="false">
+        <placeholder><Label text="Select a student from the list"/></placeholder>
+    </TableView>
+</SplitPane>
