@@ -16,7 +16,11 @@ import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
@@ -90,6 +94,14 @@ public class MainController {
     @FXML private Label outcome;
     @FXML private Label nextStep;
     @FXML private Label status;
+    @FXML private StackPane viewHost;
+    @FXML private VBox resultOverlay;
+    @FXML private MenuItem openItem;
+
+    private ClassroomViewController classroomCtrl;
+    private StudentViewController studentCtrl;
+    private CourseViewController courseCtrl;
+    private DayViewController dayCtrl;
 
     static String text(String key, Object... args) {
         return TEXT.getString(key).formatted(args);
@@ -112,6 +124,7 @@ public class MainController {
             tab.selectedProperty().addListener((observable, old, selected) -> item.setSelected(selected));
             viewMenu.getItems().add(item);
         }
+        loadViews();
         invalidateResults();
     }
 
@@ -208,7 +221,11 @@ public class MainController {
         validatedSchedule = null;
         alternatives = List.of();
         views.getSelectionModel().clearSelection();
-        views.setDisable(true); // Result controllers are not available in this build.
+        views.setDisable(true);
+        viewHost.setVisible(false);
+        viewHost.setManaged(false);
+        resultOverlay.setVisible(true);
+        resultOverlay.setManaged(true);
         clearAdjustments();
         outcome.setText(text("empty"));
         nextStep.setText(text(data == null ? (period == null ? "start" : "need.data")
@@ -224,7 +241,8 @@ public class MainController {
         adjust.setDisable(busy || !canAdjust);
         save.setDisable(busy || validatedSchedule == null);
         export.setDisable(save.isDisable());
-        calendar.setVisible(!busy && !canAdjust);
+        openItem.setDisable(busy || data == null);
+        calendar.setVisible(!busy && !canAdjust && !viewHost.isVisible());
         progress.setVisible(busy);
         cancelSearch.setVisible(busy);
         adjustments.setVisible(!adjust.isDisable());
@@ -233,6 +251,10 @@ public class MainController {
     @FXML
     private void generateTimetable() {
         if (active != null || worker.isShutdown() || !inputs().usable()) return;
+        viewHost.setVisible(false);
+        viewHost.setManaged(false);
+        resultOverlay.setVisible(true);
+        resultOverlay.setManaged(true);
         SchedulingInputs accepted = inputs();
         Task<SchedulingResult> task = new Task<>() {
             @Override
@@ -298,6 +320,91 @@ public class MainController {
         worker.shutdownNow();
     }
 
+    private void loadViews() {
+        String[] viewNames = {"ClassroomView", "StudentView", "CourseView", "DayView"};
+        for (String name : viewNames) {
+            try {
+                FXMLLoader loader = new FXMLLoader(getClass().getResource("/ui/view/" + name + ".fxml"));
+                Node node = loader.load();
+                viewHost.getChildren().add(node);
+                switch (name) {
+                    case "ClassroomView" -> classroomCtrl = loader.getController();
+                    case "StudentView"   -> studentCtrl   = loader.getController();
+                    case "CourseView"    -> courseCtrl    = loader.getController();
+                    case "DayView"       -> dayCtrl       = loader.getController();
+                }
+            } catch (IOException ex) {
+                viewHost.getChildren().add(new javafx.scene.control.Label(name + " unavailable"));
+            }
+        }
+        views.getSelectionModel().selectedIndexProperty().addListener(
+                (obs, old, idx) -> switchView(idx.intValue()));
+    }
+
+    private void switchView(int index) {
+        var children = viewHost.getChildren();
+        int show = index < 0 ? 0 : index;
+        for (int i = 0; i < children.size(); i++) {
+            boolean visible = i == show;
+            children.get(i).setVisible(visible);
+            children.get(i).setManaged(visible);
+        }
+    }
+
+    private void configureViews(Schedule schedule) {
+        if (classroomCtrl != null) classroomCtrl.configure(schedule);
+        if (studentCtrl   != null) studentCtrl.configure(schedule);
+        if (courseCtrl    != null) courseCtrl.configure(schedule);
+        if (dayCtrl       != null) dayCtrl.configure(schedule);
+        views.setDisable(false);
+        int idx = views.getSelectionModel().getSelectedIndex();
+        if (idx < 0) {
+            views.getSelectionModel().selectFirst();
+            idx = 0;
+        }
+        switchView(idx);
+        viewHost.setVisible(true);
+        viewHost.setManaged(true);
+        resultOverlay.setVisible(false);
+        resultOverlay.setManaged(false);
+    }
+
+    @FXML
+    private void openTimetable() {
+        if (active != null || data == null) return;
+        Path source;
+        try {
+            source = TimetableFile.JSON.chooseSource(status.getScene().getWindow());
+        } catch (RuntimeException ex) {
+            status.setText(text("chooser.error", errorDetail(ex)));
+            return;
+        }
+        if (source == null) return;
+        Schedule loaded;
+        try {
+            loaded = repository.loadSchedule(source);
+        } catch (RuntimeException ex) {
+            showAlert(text("open.error.header"), text("load.error", source.getFileName(), errorDetail(ex)));
+            return;
+        }
+        if (!checker.validate(loaded, data, options)) {
+            ValidationReport report = checker.check(loaded, data, options);
+            showAlert(text("open.error.header"), text("load.validate.error", report.summary()));
+            return;
+        }
+        validatedSchedule = loaded;
+        configureViews(validatedSchedule);
+        refreshCommands();
+        status.setText(text("loaded", loaded.getExams().size()));
+    }
+
+    private void showAlert(String header, String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR, message, ButtonType.OK);
+        alert.initOwner(status.getScene().getWindow());
+        alert.setHeaderText(header);
+        alert.showAndWait();
+    }
+
     private void present(SchedulingResult result) {
         if (result.status == SchedulingResult.Status.SUCCESS) {
             alternatives = List.of();
@@ -310,6 +417,7 @@ public class MainController {
             outcome.setText(text("validated"));
             nextStep.setText(text("summary", exams, days, seats));
             status.setText(text("validated"));
+            configureViews(validatedSchedule);
             refreshCommands();
             return;
         }
