@@ -19,7 +19,6 @@ import edu.ieu.se302.examscheduler.persistence.ReferenceListParser;
 import edu.ieu.se302.examscheduler.persistence.FileFormatException;
 import edu.ieu.se302.examscheduler.persistence.ScheduleRepository;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -40,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>Owner: Deniz</p>
  */
-@Disabled("Enable after integration")
 class EndToEndTest {
 
     // -------------------------------------------------------------------------
@@ -186,6 +184,8 @@ class EndToEndTest {
         assertEquals(SchedulingResult.Status.SUCCESS, result.status);
 
         Schedule original = result.candidate;
+        // SchedulerEngine.generate() leaves isValid=false per its contract; caller must validate.
+        assertTrue(new ConstraintChecker().validate(original, data, new SchedulingOptions()));
         Path saveFile = tempDir.resolve("schedule.json");
 
         ScheduleRepository repo = new ScheduleRepository();
