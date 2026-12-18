@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<StackPane xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="edu.ieu.se302.examscheduler.ui.CourseViewController">
+    <TableView fx:id="table" tableMenuButtonVisible="false">
+        <placeholder><Label text="No timetable loaded"/></placeholder>
+    </TableView>
+</StackPane>
