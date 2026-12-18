@@ -23,11 +23,11 @@
 | FR2 | Import student enrolment data from a text file | Fatih | `EnrollmentFileParser`, `DataImporter` | `EndToEndTest` | Done |
 | FR3 | Import student and course reference lists | Fatih | `ReferenceListParser`, `DataImporter` | `EndToEndTest` | Done |
 | FR4 | All-or-nothing import: reject all files if any one fails; keep previous data | Fatih | `DataImporter` | `EndToEndTest#invalidClassroomFile_throwsFileFormatException_andPreviousDataKept` | Done |
-| FR5 | Generate a conflict-free exam timetable via backtracking | Hüseyin | `SchedulerEngine`, `ConflictGraphBuilder` | `EndToEndTest#feasibleData_tenDays_producesValidTimetable` | Not started |
-| FR6 | Assign classrooms to exams respecting seat capacity | Hüseyin | `RoomAssigner` | `EndToEndTest` | Not started |
-| FR7 | Detect and report proven infeasibility before full search | Hüseyin | `SchedulerEngine#preCheck`, `FeasibilityReport` | `EndToEndTest#feasibleData_fiveDays_producesNoValidTimetable` | Not started |
-| FR8 | Course scheduled exactly once; exams only in available slots; room capacity, room exclusivity, one room per student | Deniz | `ConstraintChecker`, `Violation`, `ValidationReport`, `Messages` | `ConstraintCheckerTest` | In progress |
-| FR9 | No student has two exams in the same slot, consecutive slots, or more than two exams per day | Deniz | `ConstraintChecker`, `Violation`, `ValidationReport`, `Messages` | `ConstraintCheckerTest` | In progress |
+| FR5 | Generate a conflict-free exam timetable via backtracking | Hüseyin | `SchedulerEngine`, `ConflictGraphBuilder` | `EndToEndTest#feasibleData_tenDays_producesValidTimetable` | Done |
+| FR6 | Assign classrooms to exams respecting seat capacity | Hüseyin | `RoomAssigner` | `EndToEndTest`, `RoomAssignerTest` | Done |
+| FR7 | Detect and report proven infeasibility before full search | Hüseyin | `SchedulerEngine#preCheck`, `FeasibilityReport` | `EndToEndTest#feasibleData_fiveDays_producesNoValidTimetable` | Done |
+| FR8 | Course scheduled exactly once; exams only in available slots; room capacity, room exclusivity, one room per student | Deniz | `ConstraintChecker`, `Violation`, `ValidationReport`, `Messages` | `ConstraintCheckerTest` | Done |
+| FR9 | No student has two exams in the same slot, consecutive slots, or more than two exams per day | Deniz | `ConstraintChecker`, `Violation`, `ValidationReport`, `Messages` | `ConstraintCheckerTest` | Done |
 | FR10 | Save a valid timetable to a JSON file and reload it | Fatih | `ScheduleRepository` | `EndToEndTest#saveAndReload_producesSameSchedule` | Done |
 
 ---
@@ -36,7 +36,7 @@
 
 | ID | Short description | Owner | Implementing classes | Proving test | Status |
 |---|---|---|---|---|---|
-| NFR1 | Search must complete or be cancellable within a reasonable time limit | Hüseyin | `SchedulerEngine` (cancellation via `BooleanSupplier`) | `EndToEndTest` | Not started |
+| NFR1 | Search must complete or be cancellable within a reasonable time limit | Hüseyin | `SchedulerEngine` (cancellation via `BooleanSupplier`, maxSearchNodes=100k, maxSearchTime=30 s) | `SchedulerEngineTest` | Done |
 | NFR2 | Application must run on Windows 10/11 with JDK 21 | All | Build config (`pom.xml`, `AppPaths`) | `AppPathsTest` | Done |
 | NFR3 | All user-facing strings must be in English | Deniz | `Messages` | `MessagesTest` | Done |
 
@@ -46,7 +46,7 @@
 
 | ID | Short description | Owner | Implementing classes | Proving test | Status |
 |---|---|---|---|---|---|
-| OFR1 | Rooms assigned to one exam must all be in the same building block and floor (when option enabled) | Deniz | `ConstraintChecker`, `Classroom#isSameBlockAndFloor`, `Messages` | `ConstraintCheckerTest` | In progress |
-| OFR2 | Assign scheduling priorities to courses | Fatih / Hüseyin | `Course#getPriority`, `PriorityOrderGoal` | — | Not started |
+| OFR1 | Rooms assigned to one exam must all be in the same building block and floor (when option enabled) | Deniz | `ConstraintChecker`, `Classroom#isSameBlockAndFloor`, `Messages` | `ConstraintCheckerTest` | Done |
+| OFR2 | Assign scheduling priorities to courses | Fatih / Hüseyin | `Course#getPriority`, `PriorityOrderGoal` | — | Not started (PriorityOrderGoal is a stub) |
 | OFR3 | Export timetable to CSV for spreadsheet import | Fatih | `ScheduleRepository#exportToCsv` | — | Done |
-| OFR4 | Suggest relaxation options when no timetable is found | Hüseyin | `RelaxationPolicy`, `RelaxationOption` | — | Not started |
+| OFR4 | Suggest relaxation options when no timetable is found | Hüseyin | `RelaxationPolicy`, `RelaxationOption` | `RelaxationPolicyTest` | Done |
