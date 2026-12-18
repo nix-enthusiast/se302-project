@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.ieu.se302.examscheduler.ui.ImportController"
+      styleClass="dialog-body" prefWidth="800" prefHeight="470" spacing="12">
+    <Label fx:id="heading" text="Import data" styleClass="heading"/>
+    <Label fx:id="note" text="Choose the two required files. Optional lists check IDs and codes against your records." wrapText="true"/>
+    <Label text="Required files" styleClass="section"/>
+    <GridPane fx:id="requiredFiles" hgap="10" vgap="10"/>
+    <Label text="Optional reference files" styleClass="section"/>
+    <GridPane fx:id="optionalFiles" hgap="10" vgap="10"/>
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" styleClass="feedback">
+        <Label fx:id="error" styleClass="error" wrapText="true" focusTraversable="true"/>
+    </ScrollPane>
+    <Separator/>
+    <HBox alignment="CENTER_RIGHT" spacing="10">
+        <Button text="Cancel" cancelButton="true" onAction="#cancel"/>
+        <Button fx:id="submitButton" text="Import" defaultButton="true" styleClass="primary" onAction="#submit"/>
+    </HBox>
+</VBox>

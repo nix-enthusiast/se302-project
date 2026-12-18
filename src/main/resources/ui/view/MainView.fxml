@@ -1,56 +1,82 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.shape.SVGPath?>
 
-<?import javafx.scene.control.Label?>
-<?import javafx.scene.control.Menu?>
-<?import javafx.scene.control.MenuBar?>
-<?import javafx.scene.control.MenuItem?>
-<?import javafx.scene.layout.BorderPane?>
-
-<BorderPane xmlns="http://javafx.com/javafx"
-            xmlns:fx="http://javafx.com/fxml"
+<BorderPane xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="edu.ieu.se302.examscheduler.ui.MainController"
-            prefWidth="1100" prefHeight="700">
-
+            prefWidth="1000" prefHeight="640">
     <top>
-        <MenuBar>
-            <menus>
-                <Menu text="File">
-                    <items>
-                        <MenuItem text="Import Files…" />
-                        <MenuItem text="Save Schedule…" />
-                        <MenuItem text="Load Schedule…" />
-                        <MenuItem text="Export to CSV…" />
-                        <MenuItem text="Exit" />
-                    </items>
+        <VBox>
+            <MenuBar>
+                <Menu text="_File">
+                    <MenuItem fx:id="importItem" text="Import / Re-import Data…" accelerator="Shortcut+O" onAction="#openImport"/>
+                    <MenuItem fx:id="save" text="Save Timetable…" disable="true"/>
+                    <MenuItem fx:id="export" text="Export CSV…" disable="true"/>
+                    <SeparatorMenuItem/>
+                    <MenuItem text="Exit" onAction="#exit"/>
                 </Menu>
-                <Menu text="Schedule">
-                    <items>
-                        <MenuItem text="Set Exam Period…" />
-                        <MenuItem text="Generate Schedule" />
-                        <MenuItem text="Validate Schedule" />
-                        <MenuItem text="Optimize Schedule" />
-                    </items>
+                <Menu text="_Schedule">
+                    <MenuItem fx:id="periodItem" text="Exam Period Settings…" accelerator="Shortcut+P" onAction="#openPeriod"/>
+                    <MenuItem fx:id="generate" text="Generate" disable="true"/>
+                    <MenuItem text="Adjust Period…" disable="true"/>
                 </Menu>
-                <Menu text="View">
-                    <items>
-                        <MenuItem text="Classrooms" />
-                        <MenuItem text="Students" />
-                        <MenuItem text="Courses" />
-                        <MenuItem text="Day View" />
-                    </items>
+                <Menu fx:id="viewMenu" text="_View"/>
+                <Menu text="_Help">
+                    <MenuItem text="Help" disable="true"/>
                 </Menu>
-                <Menu text="Help">
-                    <items>
-                        <MenuItem text="AESS Help" />
-                        <MenuItem text="About" />
-                    </items>
-                </Menu>
-            </menus>
-        </MenuBar>
+            </MenuBar>
+            <ToolBar>
+                <Button fx:id="importButton" text="Import Data" styleClass="primary" onAction="#openImport" disable="${importItem.disable}">
+                    <graphic><SVGPath styleClass="icon" content="M8 1 V11 M4 7 L8 11 L12 7 M1 10 V15 H15 V10"/></graphic>
+                </Button>
+                <Button text="Exam Period" onAction="#openPeriod" disable="${periodItem.disable}">
+                    <graphic><SVGPath styleClass="icon" content="M1 3 H15 V15 H1 Z M1 7 H15 M5 1 V5 M11 1 V5"/></graphic>
+                </Button>
+                <Separator/>
+                <Button text="Generate" disable="${generate.disable}"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Button text="Save Timetable" disable="${save.disable}"/>
+                <Button text="Export CSV" disable="${export.disable}"/>
+            </ToolBar>
+        </VBox>
     </top>
-
     <center>
-        <Label text="AESS skeleton - work in progress" />
+        <ScrollPane fitToWidth="true" fitToHeight="true" styleClass="viewport-scroll">
+            <VBox spacing="14" styleClass="workspace" minWidth="710" minHeight="380">
+                <Label text="Exam setup" styleClass="heading"/>
+                <HBox minHeight="-Infinity" styleClass="summary" alignment="CENTER_LEFT" spacing="20">
+                    <VBox spacing="5" HBox.hgrow="ALWAYS" prefWidth="380">
+                        <Label text="Input data" styleClass="section"/>
+                        <Label fx:id="dataSummary" text="Classrooms and enrollments not imported" wrapText="true"/>
+                        <Label fx:id="references" text="Student and course lists are optional." styleClass="muted" wrapText="true"/>
+                    </VBox>
+                    <Separator orientation="VERTICAL"/>
+                    <VBox spacing="5" HBox.hgrow="ALWAYS" prefWidth="270">
+                        <Label text="Exam period" styleClass="section"/>
+                        <Label fx:id="dates" text="No dates selected" wrapText="true"/>
+                        <Label fx:id="slots" text="Each exam takes one 120-minute slot." styleClass="muted" wrapText="true"/>
+                    </VBox>
+                </HBox>
+                <Label text="Timetable" styleClass="heading"/>
+                <StackPane VBox.vgrow="ALWAYS" styleClass="panel">
+                    <TabPane fx:id="views" tabClosingPolicy="UNAVAILABLE" tabMinWidth="105">
+                        <Tab text="Classroom"/>
+                        <Tab text="Student"/>
+                        <Tab text="Course"/>
+                        <Tab text="Day / time slot"/>
+                    </TabPane>
+                    <VBox id="empty" spacing="10" alignment="CENTER" mouseTransparent="true">
+                        <SVGPath styleClass="calendar" content="M2 6 H44 V42 H2 Z M2 16 H44 M13 1 V10 M33 1 V10 M11 25 H15 M21 25 H25 M31 25 H35 M11 33 H15 M21 33 H25"/>
+                        <Label text="No timetable yet" styleClass="section"/>
+                        <Label fx:id="nextStep" text="Import classrooms and course enrollments, then set the exam period."
+                           styleClass="muted" wrapText="true" textAlignment="CENTER"/>
+                    </VBox>
+                </StackPane>
+            </VBox>
+        </ScrollPane>
     </center>
-
+    <bottom>
+        <Label fx:id="status" text="Ready for input" styleClass="status" maxWidth="Infinity" wrapText="true"/>
+    </bottom>
 </BorderPane>
