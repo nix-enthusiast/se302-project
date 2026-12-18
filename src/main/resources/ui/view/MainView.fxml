@@ -67,6 +67,9 @@
                         <Tab fx:id="courseTab" text="Course"/>
                         <Tab fx:id="dayTab" text="Day / time slot"/>
                     </TabPane>
+                    <Label fx:id="invalidWarning" styleClass="error" managed="false" visible="false"
+                           wrapText="true"
+                           style="-fx-padding: 8 16; -fx-background-color: #fff0ee; -fx-background-radius: 0;"/>
                     <StackPane fx:id="viewHost" VBox.vgrow="ALWAYS" managed="false" visible="false"/>
                     <VBox fx:id="resultOverlay" VBox.vgrow="ALWAYS" styleClass="result" spacing="10" alignment="CENTER">
                         <ProgressIndicator fx:id="progress" progress="-1" maxWidth="44" maxHeight="44" managed="${progress.visible}"/>

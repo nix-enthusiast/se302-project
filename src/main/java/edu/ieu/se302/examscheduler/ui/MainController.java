@@ -96,6 +96,7 @@ public class MainController {
     @FXML private Label status;
     @FXML private StackPane viewHost;
     @FXML private VBox resultOverlay;
+    @FXML private Label invalidWarning;
     @FXML private MenuItem openItem;
 
     private ClassroomViewController classroomCtrl;
@@ -224,6 +225,8 @@ public class MainController {
         views.setDisable(true);
         viewHost.setVisible(false);
         viewHost.setManaged(false);
+        invalidWarning.setVisible(false);
+        invalidWarning.setManaged(false);
         resultOverlay.setVisible(true);
         resultOverlay.setManaged(true);
         clearAdjustments();
@@ -253,6 +256,8 @@ public class MainController {
         if (active != null || worker.isShutdown() || !inputs().usable()) return;
         viewHost.setVisible(false);
         viewHost.setManaged(false);
+        invalidWarning.setVisible(false);
+        invalidWarning.setManaged(false);
         resultOverlay.setVisible(true);
         resultOverlay.setManaged(true);
         SchedulingInputs accepted = inputs();
@@ -356,6 +361,8 @@ public class MainController {
         if (studentCtrl   != null) studentCtrl.configure(schedule);
         if (courseCtrl    != null) courseCtrl.configure(schedule);
         if (dayCtrl       != null) dayCtrl.configure(schedule);
+        invalidWarning.setVisible(false);
+        invalidWarning.setManaged(false);
         views.setDisable(false);
         int idx = views.getSelectionModel().getSelectedIndex();
         if (idx < 0) {
@@ -387,13 +394,21 @@ public class MainController {
             showAlert(text("open.error.header"), text("load.error", source.getFileName(), errorDetail(ex)));
             return;
         }
+        // Always show the views so the user can inspect the data.
+        validatedSchedule = null;
+        configureViews(loaded);
         if (!checker.validate(loaded, data, options)) {
             ValidationReport report = checker.check(loaded, data, options);
-            showAlert(text("open.error.header"), text("load.validate.error", report.summary()));
+            String warning = "This timetable is not valid: " + report.summary();
+            invalidWarning.setText(warning);
+            invalidWarning.setVisible(true);
+            invalidWarning.setManaged(true);
+            refreshCommands();
+            status.setText(text("load.validate.error", report.summary()));
             return;
         }
+        // Valid: enable save/export.
         validatedSchedule = loaded;
-        configureViews(validatedSchedule);
         refreshCommands();
         status.setText(text("loaded", loaded.getExams().size()));
     }
