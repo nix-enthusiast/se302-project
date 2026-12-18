@@ -49,4 +49,6 @@
 | OFR1 | Rooms assigned to one exam must all be in the same building block and floor (when option enabled) | Deniz | `ConstraintChecker`, `Classroom#isSameBlockAndFloor`, `Messages` | `ConstraintCheckerTest` | Done |
 | OFR2 | Assign scheduling priorities to courses | Fatih / Hüseyin | `Course#getPriority`, `PriorityOrderGoal` | — | Not started (PriorityOrderGoal is a stub) |
 | OFR3 | Export timetable to CSV for spreadsheet import | Fatih | `ScheduleRepository#exportToCsv` | — | Done |
+| OFR5 | Display timetable in four views (classroom, student, course, day) with auto-refresh | Deniz | `ClassroomViewController`, `StudentViewController`, `CourseViewController`, `DayViewController`, `ViewRows` | `ViewDataTest` | Done |
+| OFR6 | Open a saved JSON timetable from disk and validate it | Deniz | `MainController#openTimetable`, `TimetableFile#chooseSource` | `EndToEndTest#saveAndReload_producesSameSchedule` | Done |
 | OFR4 | Suggest relaxation options when no timetable is found | Hüseyin | `RelaxationPolicy`, `RelaxationOption` | `RelaxationPolicyTest` | Done |
