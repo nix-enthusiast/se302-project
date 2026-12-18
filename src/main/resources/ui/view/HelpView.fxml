@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.web.*?>
+
+<BorderPane xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="edu.ieu.se302.examscheduler.ui.HelpController"
+            prefWidth="900" prefHeight="680">
+    <center>
+        <WebView fx:id="webView"/>
+    </center>
+</BorderPane>

@@ -36,8 +36,11 @@ public class PeriodSettingsController {
     @FXML private Button applyButton;
 
     private MainController main;
+    private boolean retry;
     // Keep raw text, including incomplete edits, across date changes. No shared mutable slots.
     private final Map<LocalDate, List<String>> draft = new HashMap<>();
+    // A recovery draft must not silently reopen a slot the accepted period blocks.
+    private final Map<LocalDate, Set<String>> unavailable = new HashMap<>();
 
     void configure(MainController main, ExamPeriod current) {
         this.main = main;
@@ -47,7 +50,13 @@ public class PeriodSettingsController {
         if (current != null) {
             current.getSlotsByDay().forEach((date, slots) -> {
                 List<String> times = new ArrayList<>();
-                slots.forEach(slot -> times.add(TIME.format(slot.getStartTime())));
+                for (TimeSlot slot : slots) {
+                    String time = TIME.format(slot.getStartTime());
+                    times.add(time);
+                    if (!slot.isAvailable() || current.getUnavailableSlots().contains(slot)) {
+                        unavailable.computeIfAbsent(date, ignored -> new HashSet<>()).add(time);
+                    }
+                }
                 draft.put(date, times);
             });
         }
@@ -123,10 +132,13 @@ public class PeriodSettingsController {
                 times.set(index, value);
                 error.setText("");
             });
-            Label duration = new Label(text("duration"));
+            boolean blocked = unavailable.getOrDefault(date, Set.of()).contains(times.get(i));
+            input.setEditable(!blocked);
+            Label duration = new Label(text(blocked ? "blocked" : "duration"));
             duration.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(duration, Priority.ALWAYS);
             Button remove = new Button(text("remove"));
+            remove.setDisable(blocked);
             remove.setAccessibleText(text("remove.label", i + 1));
             remove.setOnAction(event -> {
                 times.remove(index);
@@ -178,15 +190,20 @@ public class PeriodSettingsController {
             }
             int index = 1;
             for (LocalTime time : starts) {
-                candidate.addSlotToDay(date, new TimeSlot(date, index++, time));
+                TimeSlot slot = new TimeSlot(date, index++, time);
+                candidate.addSlotToDay(date, slot);
+                if (unavailable.getOrDefault(date, Set.of()).contains(TIME.format(time))) {
+                    candidate.markUnavailable(slot);
+                }
             }
         }
         if (candidate.getAllAvailableSlots().isEmpty()) {
             error.setText(text("empty.period"));
             return;
         }
-        main.applyPeriod(candidate);
         cancel();
+        if (retry) main.applyAndRetry(candidate);
+        else main.applyPeriod(candidate);
     }
 
     private static void addStart(Set<LocalTime> starts, String input) {
@@ -212,25 +229,9 @@ public class PeriodSettingsController {
         starts.add(start);
     }
 
-    static boolean samePeriod(ExamPeriod current, ExamPeriod candidate) {
-        if (current == null || !current.getStartDate().equals(candidate.getStartDate())
-                || current.getNumberOfDays() != candidate.getNumberOfDays()) {
-            return false;
-        }
-        for (var day : candidate.getSlotsByDay().entrySet()) {
-            List<TimeSlot> old = current.getSlotsByDay().getOrDefault(day.getKey(), List.of());
-            List<TimeSlot> updated = day.getValue();
-            if (old.size() != updated.size()) {
-                return false;
-            }
-            for (int i = 0; i < old.size(); i++) {
-                if (!old.get(i).getStartTime().equals(updated.get(i).getStartTime())
-                        || old.get(i).isAvailable() != updated.get(i).isAvailable()) {
-                    return false;
-                }
-            }
-        }
-        return true;
+    void retryAfterApply() {
+        retry = true;
+        applyButton.setText(text("retry.period"));
     }
 
     @FXML

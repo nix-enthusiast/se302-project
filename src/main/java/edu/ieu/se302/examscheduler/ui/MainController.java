@@ -1,24 +1,25 @@
 package edu.ieu.se302.examscheduler.ui;
 
+import edu.ieu.se302.examscheduler.model.Exam;
 import edu.ieu.se302.examscheduler.model.ExamPeriod;
 import edu.ieu.se302.examscheduler.model.Schedule;
 import edu.ieu.se302.examscheduler.persistence.ClassroomFileParser;
 import edu.ieu.se302.examscheduler.persistence.EnrollmentFileParser;
 import edu.ieu.se302.examscheduler.persistence.FileFormatException;
 import edu.ieu.se302.examscheduler.persistence.ReferenceListParser;
-import edu.ieu.se302.examscheduler.service.DataImporter;
-import edu.ieu.se302.examscheduler.service.ImportRequest;
-import edu.ieu.se302.examscheduler.service.ImportedData;
-import edu.ieu.se302.examscheduler.service.SchedulingOptions;
-import javafx.beans.property.BooleanProperty;
-import javafx.beans.property.SimpleBooleanProperty;
+import edu.ieu.se302.examscheduler.persistence.ScheduleRepository;
+import edu.ieu.se302.examscheduler.service.*;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.layout.FlowPane;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.WindowEvent;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -26,7 +27,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /** The main window is the sole owner of committed input and result state. */
 public class MainController {
@@ -36,11 +40,35 @@ public class MainController {
     private final DataImporter importer = new DataImporter(
             new ClassroomFileParser(), new EnrollmentFileParser(), new ReferenceListParser());
     private final SchedulingOptions options = new SchedulingOptions();
-    private final BooleanProperty generating = new SimpleBooleanProperty();
+    private final SchedulerEngine engine;
+    private final RelaxationPolicy policy;
+    private final ConstraintChecker checker;
+    private final ScheduleRepository repository;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().daemon().name("aess-scheduler").factory());
+    private Task<SchedulingResult> active;
+    private boolean canAdjust;
     private ImportedData data;
     private ExamPeriod period;
     private Schedule validatedSchedule;
     private List<Schedule> alternatives = List.of();
+
+    public MainController() {
+        this(new ConstraintChecker());
+    }
+
+    private MainController(ConstraintChecker checker) {
+        this(new SchedulerEngine(new ConflictGraphBuilder(), new RoomAssigner(), checker),
+                new RelaxationPolicy(), checker, new ScheduleRepository());
+    }
+
+    MainController(SchedulerEngine engine, RelaxationPolicy policy,
+                   ConstraintChecker checker, ScheduleRepository repository) {
+        this.engine = engine;
+        this.policy = policy;
+        this.checker = checker;
+        this.repository = repository;
+    }
 
     @FXML private MenuItem importItem;
     @FXML private MenuItem periodItem;
@@ -51,6 +79,15 @@ public class MainController {
     @FXML private Label references;
     @FXML private Label dates;
     @FXML private Label slots;
+    @FXML private MenuItem generate;
+    @FXML private MenuItem adjust;
+    @FXML private MenuItem save;
+    @FXML private MenuItem export;
+    @FXML private Node calendar;
+    @FXML private ProgressIndicator progress;
+    @FXML private Button cancelSearch;
+    @FXML private FlowPane adjustments;
+    @FXML private Label outcome;
     @FXML private Label nextStep;
     @FXML private Label status;
 
@@ -60,8 +97,11 @@ public class MainController {
 
     @FXML
     private void initialize() {
-        importItem.disableProperty().bind(generating);
-        periodItem.disableProperty().bind(generating);
+        status.sceneProperty().flatMap(Scene::windowProperty).addListener((obs, old, window) -> {
+            if (window != null) {
+                window.addEventHandler(WindowEvent.WINDOW_HIDDEN, event -> shutdown());
+            }
+        });
         ToggleGroup group = new ToggleGroup();
         for (Tab tab : views.getTabs()) {
             tab.disableProperty().bind(views.disableProperty());
@@ -83,8 +123,15 @@ public class MainController {
 
     @FXML
     private void openPeriod() {
-        showDialog("PeriodSettings", text("period"),
-                (PeriodSettingsController controller) -> controller.configure(this, period));
+        editPeriod(period, false);
+    }
+
+    private void editPeriod(ExamPeriod draft, boolean retry) {
+        showDialog("PeriodSettings", text(retry ? "adjust" : "period"),
+                (PeriodSettingsController controller) -> {
+                    controller.configure(this, draft);
+                    if (retry) controller.retryAfterApply();
+                });
     }
 
     private <T> void showDialog(String view, String title, Consumer<T> configure) {
@@ -105,6 +152,11 @@ public class MainController {
         } catch (IOException ex) {
             status.setText(text("dialog.error", title, ex.getMessage()));
         }
+    }
+
+    @FXML
+    private void openHelp() {
+        showDialog("HelpView", "Help", (HelpController controller) -> {});
     }
 
     @FXML
@@ -135,7 +187,7 @@ public class MainController {
     }
 
     void applyPeriod(ExamPeriod candidate) {
-        if (PeriodSettingsController.samePeriod(period, candidate)) {
+        if (SchedulingInputs.samePeriod(period, candidate)) {
             status.setText(text("unchanged"));
             return;
         }
@@ -147,13 +199,241 @@ public class MainController {
         status.setText(text("applied"));
     }
 
+    private SchedulingInputs inputs() {
+        return new SchedulingInputs(data, period, options);
+    }
+
     private void invalidateResults() {
+        stopActiveTask();
         validatedSchedule = null;
         alternatives = List.of();
         views.getSelectionModel().clearSelection();
-        views.setDisable(true);
-        if (data != null || period != null) {
-            nextStep.setText(text(data == null ? "need.data" : period == null ? "need.period" : "ready"));
+        views.setDisable(true); // Result controllers are not available in this build.
+        clearAdjustments();
+        outcome.setText(text("empty"));
+        nextStep.setText(text(data == null ? (period == null ? "start" : "need.data")
+                : period == null ? "need.period" : "ready"));
+        refreshCommands();
+    }
+
+    private void refreshCommands() {
+        boolean busy = active != null;
+        importItem.setDisable(busy);
+        periodItem.setDisable(busy);
+        generate.setDisable(busy || !inputs().usable());
+        adjust.setDisable(busy || !canAdjust);
+        save.setDisable(busy || validatedSchedule == null);
+        export.setDisable(save.isDisable());
+        calendar.setVisible(!busy && !canAdjust);
+        progress.setVisible(busy);
+        cancelSearch.setVisible(busy);
+        adjustments.setVisible(!adjust.isDisable());
+    }
+
+    @FXML
+    private void generateTimetable() {
+        if (active != null || worker.isShutdown() || !inputs().usable()) return;
+        SchedulingInputs accepted = inputs();
+        Task<SchedulingResult> task = new Task<>() {
+            @Override
+            protected SchedulingResult call() {
+                SchedulingInputs snapshot = accepted.copy();
+                SchedulingResult result = engine.generate(snapshot.data(), snapshot.period(),
+                        snapshot.options(), this::isCancelled);
+                if (isCancelled()) return null;
+                if (result == null || result.status == null) throw new IllegalStateException(text("no.response"));
+                if (result.status == SchedulingResult.Status.SUCCESS) {
+                    if (result.failureKind != null || (result.unscheduledCourses != null
+                            && !result.unscheduledCourses.isEmpty())) {
+                        throw new IllegalStateException(text("incomplete"));
+                    }
+                    accepted.validate(result.candidate, checker);
+                }
+                return result;
+            }
+        };
+        task.setOnSucceeded(event -> {
+            if (finish(task)) present(task.getValue());
+        });
+        task.setOnCancelled(event -> {
+            if (finish(task)) feedback(text("cancelled"), text("try.again"));
+        });
+        task.setOnFailed(event -> {
+            if (!finish(task)) return;
+            Throwable cause = task.getException();
+            if (cause instanceof UnsupportedOperationException) {
+                feedback(text("unavailable"), text("backend"));
+            } else {
+                feedback(text("failed"), errorDetail(cause));
+            }
+        });
+        active = task;
+        clearAdjustments();
+        refreshCommands();
+        feedback(text("running"), text("running.detail"));
+        worker.execute(task);
+    }
+
+    // Completions may already be queued on the FX thread when inputs change or the window closes.
+    private boolean finish(Task<?> task) {
+        if (task != active) return false;
+        active = null;
+        refreshCommands();
+        return true;
+    }
+
+    @FXML
+    private void cancelGeneration() {
+        if (active != null) active.cancel();
+    }
+
+    private void stopActiveTask() {
+        Task<?> previous = active;
+        active = null;
+        if (previous != null) previous.cancel();
+    }
+
+    private void shutdown() {
+        stopActiveTask();
+        worker.shutdownNow();
+    }
+
+    private void present(SchedulingResult result) {
+        if (result.status == SchedulingResult.Status.SUCCESS) {
+            alternatives = List.of();
+            int exams = result.candidate.getExams().size();
+            long days = result.candidate.getExams().stream()
+                    .map(exam -> exam.getTimeSlot().getDate()).distinct().count();
+            int seats = result.candidate.getExams().stream()
+                    .mapToInt(Exam::getTotalAssignedSeats).sum();
+            validatedSchedule = result.candidate;
+            outcome.setText(text("validated"));
+            nextStep.setText(text("summary", exams, days, seats));
+            status.setText(text("validated"));
+            refreshCommands();
+            return;
+        }
+        if (result.failureKind == null) {
+            feedback(text("failed"), text("no.response"));
+            return;
+        }
+        String title = switch (result.failureKind) {
+            case PROVEN_INFEASIBLE -> text("infeasible");
+            case SEARCH_COMPLETED_NO_RESULT -> text("exhausted");
+            case SEARCH_LIMIT_REACHED -> text("limit");
+            case CANCELLED -> text("cancelled");
+        };
+        if (result.failureKind == SchedulingResult.FailureKind.CANCELLED) {
+            feedback(title, text("try.again"));
+            return;
+        }
+        StringBuilder details = new StringBuilder();
+        if (result.unscheduledCourses != null && !result.unscheduledCourses.isEmpty()) {
+            String codes = result.unscheduledCourses.stream().map(course -> course.getCourseCode())
+                    .collect(Collectors.joining(", "));
+            details.append(text("unscheduled", codes)).append("\n");
+        }
+        if (result.reasons != null) details.append(String.join("\n", result.reasons));
+        canAdjust = true;
+        try {
+            for (RelaxationOption option : policy.suggest(result, new ExamPeriod(period), data)) {
+                String label = switch (option.type) {
+                    case ADD_DAY -> text("more.days", option.count);
+                    case ADD_SLOT -> text("more.slots", DATE.format(option.date), option.startTime);
+                };
+                Button button = new Button(label);
+                button.setTooltip(new Tooltip(option.description));
+                button.setOnAction(event -> reviewSuggestion(option));
+                adjustments.getChildren().add(button);
+            }
+        } catch (UnsupportedOperationException ex) {
+            details.append("\n").append(text("no.policy"));
+        } catch (RuntimeException ex) {
+            details.append("\n").append(text("suggest.error", errorDetail(ex)));
+        }
+        feedback(title, details.toString().strip());
+        refreshCommands();
+    }
+
+    private void clearAdjustments() {
+        canAdjust = false;
+        // The first control is the permanent manual edit action.
+        adjustments.getChildren().remove(1, adjustments.getChildren().size());
+    }
+
+    private void feedback(String title, String detail) {
+        outcome.setText(title);
+        nextStep.setText(detail);
+        status.setText(validatedSchedule == null ? title : text("retained", title));
+    }
+
+    private String errorDetail(Throwable cause) {
+        return cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+    }
+
+    @FXML
+    private void adjustPeriod() {
+        if (canAdjust && active == null) editPeriod(new ExamPeriod(period), true);
+    }
+
+    private void reviewSuggestion(RelaxationOption option) {
+        if (!canAdjust || active != null) return;
+        ExamPeriod draft = new ExamPeriod(period);
+        try {
+            policy.apply(draft, option);
+            editPeriod(draft, true);
+        } catch (UnsupportedOperationException ex) {
+            status.setText(text("no.policy"));
+        } catch (RuntimeException ex) {
+            status.setText(text("suggest.error", errorDetail(ex)));
+        }
+    }
+
+    void applyAndRetry(ExamPeriod candidate) {
+        if (!canAdjust || active != null) return;
+        applyPeriod(candidate);
+        generateTimetable();
+    }
+
+    @FXML
+    private void saveTimetable() {
+        write(TimetableFile.JSON);
+    }
+
+    @FXML
+    private void exportCsv() {
+        write(TimetableFile.CSV);
+    }
+
+    Path chooseDestination(TimetableFile format) {
+        return format.choose(status.getScene().getWindow());
+    }
+
+    private void write(TimetableFile format) {
+        if (active != null || validatedSchedule == null) return;
+        Schedule current = validatedSchedule;
+        Path destination;
+        try {
+            destination = chooseDestination(format);
+        } catch (RuntimeException ex) {
+            status.setText(text("chooser.error", errorDetail(ex)));
+            return;
+        }
+        if (destination == null || validatedSchedule != current || active != null) return;
+        try {
+            inputs().validate(current, checker);
+            if (format == TimetableFile.CSV) current = inputs().forCsv(current, checker);
+        } catch (RuntimeException ex) {
+            invalidateResults();
+            feedback(text("rejected"), errorDetail(ex));
+            return;
+        }
+        try {
+            if (format == TimetableFile.CSV) repository.exportToCsv(current, destination);
+            else repository.saveSchedule(current, destination);
+            status.setText(text("written", destination));
+        } catch (RuntimeException ex) {
+            status.setText(text("write.error", destination, errorDetail(ex)));
         }
     }
 }
