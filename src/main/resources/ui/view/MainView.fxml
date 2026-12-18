@@ -11,15 +11,15 @@
             <MenuBar>
                 <Menu text="_File">
                     <MenuItem fx:id="importItem" text="Import / Re-import Data…" accelerator="Shortcut+O" onAction="#openImport"/>
-                    <MenuItem fx:id="save" text="Save Timetable…" disable="true"/>
-                    <MenuItem fx:id="export" text="Export CSV…" disable="true"/>
+                    <MenuItem fx:id="save" text="Save Timetable…" onAction="#saveTimetable" accelerator="Shortcut+S"/>
+                    <MenuItem fx:id="export" text="Export CSV…" onAction="#exportCsv"/>
                     <SeparatorMenuItem/>
                     <MenuItem text="Exit" onAction="#exit"/>
                 </Menu>
                 <Menu text="_Schedule">
                     <MenuItem fx:id="periodItem" text="Exam Period Settings…" accelerator="Shortcut+P" onAction="#openPeriod"/>
-                    <MenuItem fx:id="generate" text="Generate" disable="true"/>
-                    <MenuItem text="Adjust Period…" disable="true"/>
+                    <MenuItem fx:id="generate" text="Generate" onAction="#generateTimetable"/>
+                    <MenuItem fx:id="adjust" text="Adjust Period…" onAction="#adjustPeriod"/>
                 </Menu>
                 <Menu fx:id="viewMenu" text="_View"/>
                 <Menu text="_Help">
@@ -34,16 +34,16 @@
                     <graphic><SVGPath styleClass="icon" content="M1 3 H15 V15 H1 Z M1 7 H15 M5 1 V5 M11 1 V5"/></graphic>
                 </Button>
                 <Separator/>
-                <Button text="Generate" disable="${generate.disable}"/>
+                <Button fx:id="runButton" text="Generate" onAction="#generateTimetable" disable="${generate.disable}"/>
                 <Region HBox.hgrow="ALWAYS"/>
-                <Button text="Save Timetable" disable="${save.disable}"/>
-                <Button text="Export CSV" disable="${export.disable}"/>
+                <Button fx:id="saveButton" text="Save Timetable" onAction="#saveTimetable" disable="${save.disable}"/>
+                <Button fx:id="exportButton" text="Export CSV" onAction="#exportCsv" disable="${export.disable}"/>
             </ToolBar>
         </VBox>
     </top>
     <center>
         <ScrollPane fitToWidth="true" fitToHeight="true" styleClass="viewport-scroll">
-            <VBox spacing="14" styleClass="workspace" minWidth="710" minHeight="380">
+            <VBox spacing="14" styleClass="workspace" minWidth="710" minHeight="-Infinity">
                 <Label text="Exam setup" styleClass="heading"/>
                 <HBox minHeight="-Infinity" styleClass="summary" alignment="CENTER_LEFT" spacing="20">
                     <VBox spacing="5" HBox.hgrow="ALWAYS" prefWidth="380">
@@ -59,20 +59,25 @@
                     </VBox>
                 </HBox>
                 <Label text="Timetable" styleClass="heading"/>
-                <StackPane VBox.vgrow="ALWAYS" styleClass="panel">
-                    <TabPane fx:id="views" tabClosingPolicy="UNAVAILABLE" tabMinWidth="105">
+                <VBox VBox.vgrow="ALWAYS" styleClass="panel" minHeight="-Infinity">
+                    <TabPane fx:id="views" tabClosingPolicy="UNAVAILABLE" tabMinWidth="105" minHeight="46" maxHeight="46">
                         <Tab text="Classroom"/>
                         <Tab text="Student"/>
                         <Tab text="Course"/>
                         <Tab text="Day / time slot"/>
                     </TabPane>
-                    <VBox id="empty" spacing="10" alignment="CENTER" mouseTransparent="true">
-                        <SVGPath styleClass="calendar" content="M2 6 H44 V42 H2 Z M2 16 H44 M13 1 V10 M33 1 V10 M11 25 H15 M21 25 H25 M31 25 H35 M11 33 H15 M21 33 H25"/>
-                        <Label text="No timetable yet" styleClass="section"/>
-                        <Label fx:id="nextStep" text="Import classrooms and course enrollments, then set the exam period."
-                           styleClass="muted" wrapText="true" textAlignment="CENTER"/>
+                    <VBox VBox.vgrow="ALWAYS" styleClass="result" spacing="10" alignment="CENTER">
+                        <ProgressIndicator fx:id="progress" progress="-1" maxWidth="44" maxHeight="44" managed="${progress.visible}"/>
+                        <SVGPath fx:id="calendar" styleClass="calendar" managed="${calendar.visible}"
+                                 content="M2 6 H44 V42 H2 Z M2 16 H44 M13 1 V10 M33 1 V10 M11 25 H15 M21 25 H25 M31 25 H35 M11 33 H15 M21 33 H25"/>
+                        <Label fx:id="outcome" styleClass="section" wrapText="true" textAlignment="CENTER"/>
+                        <Label fx:id="nextStep" styleClass="muted" wrapText="true" textAlignment="CENTER" minHeight="-Infinity"/>
+                        <Button fx:id="cancelSearch" text="Cancel generation" managed="${cancelSearch.visible}" onAction="#cancelGeneration"/>
+                        <FlowPane fx:id="adjustments" alignment="CENTER" hgap="10" vgap="8" managed="${adjustments.visible}">
+                            <Button text="Adjust Period…" onAction="#adjustPeriod" styleClass="primary"/>
+                        </FlowPane>
                     </VBox>
-                </StackPane>
+                </VBox>
             </VBox>
         </ScrollPane>
     </center>
