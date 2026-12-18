@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.ieu.se302.examscheduler.ui.PeriodSettingsController"
+      prefWidth="770" prefHeight="610" spacing="12" styleClass="dialog-body">
+    <Label text="Exam period settings" styleClass="heading"/>
+    <HBox spacing="18" alignment="CENTER_LEFT">
+        <VBox spacing="5">
+            <Label text="Start date"/>
+            <DatePicker fx:id="start" editable="false" accessibleText="Start date" prefWidth="210"/>
+        </VBox>
+        <VBox spacing="5">
+            <Label text="Number of days"/>
+            <TextField fx:id="days" accessibleText="Number of days" prefColumnCount="12"/>
+        </VBox>
+    </HBox>
+    <Label text="Select a date to edit its start times. Each exam lasts 120 minutes." styleClass="muted"/>
+    <HBox spacing="16" VBox.vgrow="ALWAYS" minHeight="120">
+        <VBox spacing="8">
+            <Label text="Exam dates" styleClass="section"/>
+            <ListView fx:id="dates" accessibleText="Exam dates" prefWidth="210" VBox.vgrow="ALWAYS"/>
+        </VBox>
+        <VBox fx:id="editor" spacing="8" HBox.hgrow="ALWAYS">
+            <Label fx:id="dayTitle" styleClass="section"/>
+            <HBox spacing="12" styleClass="column-head">
+                <Label text="Slot" minWidth="38"/>
+                <Label text="Start (HH:mm)" minWidth="110"/>
+                <Label text="Duration"/>
+            </HBox>
+            <ScrollPane fx:id="scroll" fitToWidth="true" VBox.vgrow="ALWAYS" minHeight="60">
+                <VBox fx:id="rows" spacing="6" styleClass="slot-rows"/>
+            </ScrollPane>
+            <Button fx:id="addButton" text="+ Add slot" onAction="#addSlot"/>
+        </VBox>
+    </HBox>
+    <Label fx:id="error" styleClass="error" minHeight="36" wrapText="true" maxWidth="Infinity"/>
+    <Separator/>
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="Cancel" cancelButton="true" onAction="#cancel"/>
+        <Button fx:id="applyButton" text="Apply" defaultButton="true" styleClass="primary" onAction="#apply"/>
+    </HBox>
+</VBox>
