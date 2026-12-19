@@ -97,18 +97,22 @@ if ($availableModules -match "javafx\.controls") {
 }
 $moduleList = $jdkModules -join ","
 
-& jpackage `
-    --type app-image `
-    --name AESS `
-    --app-version 1.0.0 `
-    --vendor "Izmir University of Economics - SE302 Team 9" `
-    --description "Automated Exam Scheduling System" `
-    --input $DistDir `
-    --dest $JpkgOutDir `
-    --main-jar aess-1.0.0.jar `
-    --main-class edu.ieu.se302.examscheduler.AppLauncher `
-    --icon $IconPath `
-    --add-modules $moduleList
+$jpackageArgs = @(
+    "--type", "app-image",
+    "--name", "AESS",
+    "--app-version", "1.0.0",
+    "--vendor", "Izmir University of Economics - SE302 Team 9",
+    "--description", "Automated Exam Scheduling System",
+    "--input", $DistDir,
+    "--dest", $JpkgOutDir,
+    "--main-jar", "aess-1.0.0.jar",
+    "--main-class", "edu.ieu.se302.examscheduler.AppLauncher",
+    "--icon", $IconPath,
+    "--add-modules", $moduleList,
+    "--java-options", "-Dprism.order=sw"
+)
+
+& jpackage @jpackageArgs
 
 if ($LASTEXITCODE -ne 0) { throw "jpackage failed with exit code $LASTEXITCODE." }
 
