@@ -59,14 +59,18 @@ public class TimeSlot {
     public boolean isConsecutiveTo(TimeSlot other) {
         return other != null && date != null && date.equals(other.date)
                 && startTime != null && other.startTime != null
-                && startTime.equals(other.startTime.plusMinutes(other.durationMinutes));
+                // Configured neighbors stay consecutive across breaks. A blocked
+                // intermediate slot still separates two exams.
+                && (slotIndex == other.slotIndex + 1 && startTime.isAfter(other.startTime)
+                    || startTime.toSecondOfDay() == other.startTime.toSecondOfDay() + other.durationMinutes * 60);
     }
 
     public boolean overlapsWith(TimeSlot other) {
         if (other == null || date == null || startTime == null || other.date == null
                 || other.startTime == null || !date.equals(other.date)) return false;
-        LocalTime end = startTime.plusMinutes(durationMinutes);
-        LocalTime otherEnd = other.startTime.plusMinutes(other.durationMinutes);
-        return startTime.isBefore(otherEnd) && other.startTime.isBefore(end);
+        // Keep midnight at the end of this day instead of wrapping back to zero.
+        int start = startTime.toSecondOfDay();
+        int otherStart = other.startTime.toSecondOfDay();
+        return start < otherStart + other.durationMinutes * 60 && otherStart < start + durationMinutes * 60;
     }
 }

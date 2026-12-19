@@ -9,6 +9,7 @@ import edu.ieu.se302.examscheduler.persistence.FileFormatException;
 import edu.ieu.se302.examscheduler.persistence.ReferenceListParser;
 import edu.ieu.se302.examscheduler.persistence.ScheduleRepository;
 import edu.ieu.se302.examscheduler.service.*;
+import javafx.beans.binding.ObjectBinding;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -16,8 +17,6 @@ import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
-import javafx.scene.control.Alert;
-import javafx.scene.control.ButtonType;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -28,6 +27,7 @@ import javafx.stage.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -50,13 +50,22 @@ public class MainController {
     private final ScheduleRepository repository;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("aess-scheduler").factory());
-    private Task<SchedulingResult> active;
+    private Task<?> active;
     private boolean canAdjust;
     private ImportedData data;
     private ExamPeriod period;
+    private Availability availability = new Availability();
     private Schedule validatedSchedule;
     private List<Schedule> alternatives = List.of();
 
+    // The binding observes the committed field without owning a second schedule.
+    private final ObjectBinding<Schedule> published = new ObjectBinding<>() {
+        @Override protected Schedule computeValue() {
+            return validatedSchedule;
+        }
+    };
+
+    /** Connects the desktop workflow to the shared application services. */
     public MainController() {
         this(new ConstraintChecker());
     }
@@ -74,7 +83,14 @@ public class MainController {
         this.repository = repository;
     }
 
+    @FXML private StackPane tables;
+    @FXML private VBox resultPanel;
+    @FXML private Label metrics;
+    @FXML private MenuItem settings;
+    @FXML private MenuItem compare;
+    @FXML private Hyperlink optionLink;
     @FXML private MenuItem importItem;
+    @FXML private MenuItem openItem;
     @FXML private MenuItem periodItem;
     @FXML private Button importButton;
     @FXML private Menu viewMenu;
@@ -94,15 +110,6 @@ public class MainController {
     @FXML private Label outcome;
     @FXML private Label nextStep;
     @FXML private Label status;
-    @FXML private StackPane viewHost;
-    @FXML private VBox resultOverlay;
-    @FXML private Label invalidWarning;
-    @FXML private MenuItem openItem;
-
-    private ClassroomViewController classroomCtrl;
-    private StudentViewController studentCtrl;
-    private CourseViewController courseCtrl;
-    private DayViewController dayCtrl;
 
     static String text(String key, Object... args) {
         return TEXT.getString(key).formatted(args);
@@ -118,15 +125,211 @@ public class MainController {
         ToggleGroup group = new ToggleGroup();
         for (Tab tab : views.getTabs()) {
             tab.disableProperty().bind(views.disableProperty());
-            RadioMenuItem item = new RadioMenuItem(tab.getText());
+            Node content;
+            try {
+                FXMLLoader loader = viewLoader(tab);
+                content = loader.load();
+                loader.<TimetableView>getController().observe(published, () -> data);
+            } catch (IOException | RuntimeException ex) {
+                Label problem = new Label(text("dialog.error", tab.getText(), errorDetail(ex)));
+                problem.getStyleClass().add("error");
+                problem.setWrapText(true);
+                content = problem;
+            }
+            tables.getChildren().add(content);
+            content.visibleProperty().bind(tab.selectedProperty());
+            content.managedProperty().bind(content.visibleProperty());
+            String menuLabel = tab.getUserData().equals("DayView") ? "By Day and Time Slot" : "By " + tab.getText();
+            RadioMenuItem item = new RadioMenuItem(menuLabel);
             item.setToggleGroup(group);
             item.disableProperty().bind(tab.disableProperty());
-            item.setOnAction(event -> views.getSelectionModel().select(tab));
-            tab.selectedProperty().addListener((observable, old, selected) -> item.setSelected(selected));
+            item.setOnAction(event -> {
+                views.getSelectionModel().select(tab);
+                item.setSelected(true);
+            });
+            views.getSelectionModel().selectedItemProperty().addListener(
+                    (observable, old, selected) -> item.setSelected(selected == tab));
+            item.setSelected(views.getSelectionModel().getSelectedItem() == tab);
             viewMenu.getItems().add(item);
         }
-        loadViews();
         invalidateResults();
+    }
+
+    private FXMLLoader viewLoader(Tab tab) {
+        return new FXMLLoader(getClass().getResource("/ui/view/" + tab.getUserData() + ".fxml"));
+    }
+
+    @FXML
+    private void openHelp() {
+        showDialog("HelpView", "AESS Help — Offline", (HelpController controller) -> {});
+    }
+
+    private boolean hasLocations() {
+        return data != null && !data.classrooms().isEmpty() && data.classrooms().stream().allMatch(
+                room -> room.getBuildingBlock() != null && !room.getBuildingBlock().isBlank());
+    }
+
+    private void updateOptionLabel() {
+        optionLink.setText(options.isSameBlockAndFloor()
+                ? "Scheduling options  ·  Same block and floor" : "Scheduling options");
+    }
+
+    @FXML
+    private void openOptions() {
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Optional Scheduling Settings");
+        dialog.initOwner(status.getScene().getWindow());
+        CheckBox location = new CheckBox("Use the same building block and floor for a split exam");
+        location.setId("sameLocation");
+        location.setDisable(!hasLocations());
+        location.setSelected(options.isSameBlockAndFloor());
+        Label explanation = new Label(hasLocations()
+                ? "Changing this setting clears the current timetable."
+                : "Requires building and floor information for every classroom, for example C203.");
+        explanation.setWrapText(true);
+        explanation.getStyleClass().add("muted");
+        Label goal = new Label("Optimization goal");
+        goal.getStyleClass().add("section");
+        Label unavailable = new Label("Optimization goals are unavailable in this build. "
+                + "You can generate and validate without a goal.");
+        unavailable.setWrapText(true);
+        VBox panel = new VBox(14, location, explanation, new Separator(), goal, unavailable);
+        panel.setPrefWidth(490);
+        panel.getStyleClass().add("dialog-body");
+        dialog.getDialogPane().getStylesheets().addAll(status.getScene().getStylesheets());
+        dialog.getDialogPane().setContent(panel);
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.CANCEL, ButtonType.APPLY);
+        dialog.getDialogPane().lookupButton(ButtonType.APPLY).getStyleClass().add("primary");
+        if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.APPLY
+                && location.isSelected() != options.isSameBlockAndFloor()) {
+            options.setSameBlockAndFloor(location.isSelected());
+            updateOptionLabel();
+            invalidateResults();
+            status.setText("Scheduling options updated. Generate a new timetable.");
+        }
+    }
+
+    Path chooseSource() {
+        return TimetableFile.JSON.chooseSource(status.getScene().getWindow());
+    }
+
+    private record Loaded(Schedule schedule, String warning) {}
+
+    @FXML
+    private void openTimetable() {
+        if (active != null || worker.isShutdown() || data == null) return;
+        Path source;
+        try {
+            source = chooseSource();
+        } catch (RuntimeException ex) {
+            status.setText(text("chooser.error", errorDetail(ex)));
+            return;
+        }
+        if (source == null) return;
+        SchedulingInputs accepted = inputs();
+        Task<Loaded> task = new Task<>() {
+            @Override protected Loaded call() {
+                Schedule loaded = repository.loadSchedule(source);
+                SchedulingInputs.prepareLoaded(loaded);
+                if (isCancelled()) return null;
+                SchedulingInputs snapshot = accepted.copy();
+                if (snapshot.period() == null) {
+                    snapshot = new SchedulingInputs(snapshot.data(), loaded.getExamPeriod(), snapshot.options());
+                }
+                try {
+                    snapshot.validate(loaded, checker);
+                    return new Loaded(loaded, null);
+                } catch (IllegalStateException invalid) {
+                    return new Loaded(loaded, errorDetail(invalid));
+                }
+            }
+        };
+        // Opening must not consume an existing recovery proposal or replace a good result on failure.
+        String previousTitle = outcome.getText();
+        String previousDetail = nextStep.getText();
+        Runnable restore = () -> {
+            outcome.setText(previousTitle);
+            nextStep.setText(previousDetail);
+        };
+        track(task, loaded -> {
+            restore.run();
+            if (loaded.warning() != null) {
+                status.setText(text("load.validate.error", loaded.warning()));
+                preview(loaded);
+                return;
+            }
+            if (period == null) {
+                ExamPeriod saved = loaded.schedule().getExamPeriod();
+                Alert prompt = new Alert(Alert.AlertType.CONFIRMATION,
+                        text("range", DATE.format(saved.getStartDate()),
+                                DATE.format(saved.getStartDate().plusDays(saved.getNumberOfDays() - 1)))
+                                + "  ·  " + saved.getAllAvailableSlots().size() + " available slots",
+                        ButtonType.CANCEL, ButtonType.APPLY);
+                prompt.initOwner(status.getScene().getWindow());
+                prompt.getDialogPane().getStylesheets().addAll(status.getScene().getStylesheets());
+                prompt.setHeaderText("Use the exam period from this timetable?");
+                if (prompt.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.APPLY) {
+                    status.setText(text("load.cancelled"));
+                    return;
+                }
+                applyPeriod(saved);
+            }
+            alternatives = List.of();
+            publish(loaded.schedule());
+            status.setText(text("loaded", loaded.schedule().getExams().size()));
+        }, () -> {
+            restore.run();
+            status.setText(text("load.cancelled"));
+        }, failure -> {
+            restore.run();
+            String detail = text("load.error", source.getFileName(), errorDetail(failure));
+            status.setText(detail);
+            Alert alert = new Alert(Alert.AlertType.ERROR, detail, ButtonType.OK);
+            alert.initOwner(status.getScene().getWindow());
+            alert.getDialogPane().getStylesheets().addAll(status.getScene().getStylesheets());
+            alert.setHeaderText(text("open.error.header"));
+            alert.showAndWait();
+        });
+        refreshCommands();
+        feedback(text("loading"), text("loading.detail"));
+        worker.execute(task);
+    }
+
+    /** The preview has its own controls and no publication, comparison or output actions. */
+    private void preview(Loaded loaded) {
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.initOwner(status.getScene().getWindow());
+        dialog.setTitle(text("preview"));
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().addAll(status.getScene().getStylesheets());
+        pane.getButtonTypes().add(ButtonType.CLOSE);
+        Label warning = new Label(text("load.validate.error", loaded.warning()));
+        warning.setId("invalidWarning");
+        warning.getStyleClass().add("error");
+        warning.setWrapText(true);
+        TabPane preview = new TabPane();
+        preview.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        for (Tab tab : views.getTabs()) {
+            FXMLLoader loader = viewLoader(tab);
+            try {
+                Parent content = loader.load();
+                content.lookupAll(".verified").forEach(badge -> {
+                    badge.setManaged(false);
+                    badge.setVisible(false);
+                });
+                loader.<TimetableView>getController().refresh(loaded.schedule(), null);
+                preview.getTabs().add(new Tab(tab.getText(), content));
+            } catch (IOException | RuntimeException ex) {
+                status.setText(text("dialog.error", text("preview"), errorDetail(ex)));
+                return;
+            }
+        }
+        VBox body = new VBox(12, warning, preview);
+        VBox.setVgrow(preview, javafx.scene.layout.Priority.ALWAYS);
+        body.setPrefSize(940, 500);
+        pane.setContent(body);
+        dialog.setResizable(true);
+        dialog.showAndWait();
     }
 
     @FXML
@@ -160,17 +363,12 @@ public class MainController {
             scene.getStylesheets().addAll(status.getScene().getStylesheets());
             dialog.setScene(scene);
             configure.accept(loader.getController());
-            dialog.setMinWidth(710);
-            dialog.setMinHeight(490);
+            dialog.setMinWidth(Math.min(910, root.prefWidth(-1)));
+            dialog.setMinHeight(view.equals("PeriodSettings") || view.equals("Comparison") ? 620 : 490);
             dialog.showAndWait();
-        } catch (IOException ex) {
+        } catch (IOException | LinkageError ex) {
             status.setText(text("dialog.error", title, ex.getMessage()));
         }
-    }
-
-    @FXML
-    private void openHelp() {
-        showDialog("HelpView", "Help", (HelpController controller) -> {});
     }
 
     @FXML
@@ -186,8 +384,11 @@ public class MainController {
                     text("no.courses"));
         }
         data = candidate;
+        if (!hasLocations()) options.setSameBlockAndFloor(false);
+        updateOptionLabel();
         invalidateResults();
         importButton.setText(text("replace"));
+        importButton.getStyleClass().remove("primary");
         dataSummary.setText(text("counts", data.classrooms().size(), data.courses().size(),
                 data.students().size(), data.totalEnrollments()));
         references.setText(text("references",
@@ -200,7 +401,22 @@ public class MainController {
         return file == null ? text("omitted") : text("checked", count);
     }
 
+    Availability availabilityDraft() {
+        return availability.copy();
+    }
+
+    void acceptPeriod(ExamPeriod candidate, Availability draft, boolean retry) {
+        if (retry && (!canAdjust || active != null)) return;
+        availability = draft;
+        updatePeriod(candidate);
+        if (retry) generateTimetable();
+    }
+
     void applyPeriod(ExamPeriod candidate) {
+        acceptPeriod(candidate, new Availability(), false);
+    }
+
+    private void updatePeriod(ExamPeriod candidate) {
         if (SchedulingInputs.samePeriod(period, candidate)) {
             status.setText(text("unchanged"));
             return;
@@ -209,7 +425,9 @@ public class MainController {
         invalidateResults();
         dates.setText(text("range", DATE.format(period.getStartDate()),
                 DATE.format(period.getStartDate().plusDays(period.getNumberOfDays() - 1))));
-        slots.setText(text("slots", period.getNumberOfDays(), period.getAllAvailableSlots().size()));
+        String summary = text("slots", period.getNumberOfDays(), period.getAllAvailableSlots().size());
+        int blocked = period.getUnavailableSlots().size();
+        slots.setText(blocked == 0 ? summary : summary + "   ·   Unavailable  " + blocked);
         status.setText(text("applied"));
     }
 
@@ -220,15 +438,10 @@ public class MainController {
     private void invalidateResults() {
         stopActiveTask();
         validatedSchedule = null;
+        published.invalidate();
+        metrics.setText("");
         alternatives = List.of();
         views.getSelectionModel().clearSelection();
-        views.setDisable(true);
-        viewHost.setVisible(false);
-        viewHost.setManaged(false);
-        invalidWarning.setVisible(false);
-        invalidWarning.setManaged(false);
-        resultOverlay.setVisible(true);
-        resultOverlay.setManaged(true);
         clearAdjustments();
         outcome.setText(text("empty"));
         nextStep.setText(text(data == null ? (period == null ? "start" : "need.data")
@@ -238,14 +451,19 @@ public class MainController {
 
     private void refreshCommands() {
         boolean busy = active != null;
+        settings.setDisable(busy || data == null);
+        compare.setDisable(busy || validatedSchedule == null);
+        views.setDisable(busy || validatedSchedule == null);
+        tables.setVisible(!views.isDisable());
+        resultPanel.setVisible(busy || canAdjust || validatedSchedule == null);
+        openItem.setDisable(busy || data == null);
         importItem.setDisable(busy);
         periodItem.setDisable(busy);
         generate.setDisable(busy || !inputs().usable());
         adjust.setDisable(busy || !canAdjust);
         save.setDisable(busy || validatedSchedule == null);
         export.setDisable(save.isDisable());
-        openItem.setDisable(busy || data == null);
-        calendar.setVisible(!busy && !canAdjust && !viewHost.isVisible());
+        calendar.setVisible(!busy && !canAdjust);
         progress.setVisible(busy);
         cancelSearch.setVisible(busy);
         adjustments.setVisible(!adjust.isDisable());
@@ -254,12 +472,6 @@ public class MainController {
     @FXML
     private void generateTimetable() {
         if (active != null || worker.isShutdown() || !inputs().usable()) return;
-        viewHost.setVisible(false);
-        viewHost.setManaged(false);
-        invalidWarning.setVisible(false);
-        invalidWarning.setManaged(false);
-        resultOverlay.setVisible(true);
-        resultOverlay.setManaged(true);
         SchedulingInputs accepted = inputs();
         Task<SchedulingResult> task = new Task<>() {
             @Override
@@ -279,26 +491,34 @@ public class MainController {
                 return result;
             }
         };
-        task.setOnSucceeded(event -> {
-            if (finish(task)) present(task.getValue());
-        });
-        task.setOnCancelled(event -> {
-            if (finish(task)) feedback(text("cancelled"), text("try.again"));
-        });
-        task.setOnFailed(event -> {
-            if (!finish(task)) return;
-            Throwable cause = task.getException();
+        runTask(task, "running", "running.detail", this::present);
+    }
+
+    private <T> void runTask(Task<T> task, String title, String detail, Consumer<T> success) {
+        track(task, success, () -> feedback(text("cancelled"), text("try.again")), cause -> {
             if (cause instanceof UnsupportedOperationException) {
-                feedback(text("unavailable"), text("backend"));
+                feedback(text("unavailable"), text("backend", errorDetail(cause)));
             } else {
                 feedback(text("failed"), errorDetail(cause));
             }
         });
-        active = task;
         clearAdjustments();
         refreshCommands();
-        feedback(text("running"), text("running.detail"));
+        feedback(text(title), text(detail));
         worker.execute(task);
+    }
+
+    private <T> void track(Task<T> task, Consumer<T> success, Runnable cancelled, Consumer<Throwable> failed) {
+        task.setOnSucceeded(event -> {
+            if (finish(task)) success.accept(task.getValue());
+        });
+        task.setOnCancelled(event -> {
+            if (finish(task)) cancelled.run();
+        });
+        task.setOnFailed(event -> {
+            if (finish(task)) failed.accept(task.getException());
+        });
+        active = task;
     }
 
     // Completions may already be queued on the FX thread when inputs change or the window closes.
@@ -325,115 +545,10 @@ public class MainController {
         worker.shutdownNow();
     }
 
-    private void loadViews() {
-        String[] viewNames = {"ClassroomView", "StudentView", "CourseView", "DayView"};
-        for (String name : viewNames) {
-            try {
-                FXMLLoader loader = new FXMLLoader(getClass().getResource("/ui/view/" + name + ".fxml"));
-                Node node = loader.load();
-                viewHost.getChildren().add(node);
-                switch (name) {
-                    case "ClassroomView" -> classroomCtrl = loader.getController();
-                    case "StudentView"   -> studentCtrl   = loader.getController();
-                    case "CourseView"    -> courseCtrl    = loader.getController();
-                    case "DayView"       -> dayCtrl       = loader.getController();
-                }
-            } catch (IOException ex) {
-                viewHost.getChildren().add(new javafx.scene.control.Label(name + " unavailable"));
-            }
-        }
-        views.getSelectionModel().selectedIndexProperty().addListener(
-                (obs, old, idx) -> switchView(idx.intValue()));
-    }
-
-    private void switchView(int index) {
-        var children = viewHost.getChildren();
-        int show = index < 0 ? 0 : index;
-        for (int i = 0; i < children.size(); i++) {
-            boolean visible = i == show;
-            children.get(i).setVisible(visible);
-            children.get(i).setManaged(visible);
-        }
-    }
-
-    private void configureViews(Schedule schedule) {
-        if (classroomCtrl != null) classroomCtrl.configure(schedule);
-        if (studentCtrl   != null) studentCtrl.configure(schedule);
-        if (courseCtrl    != null) courseCtrl.configure(schedule);
-        if (dayCtrl       != null) dayCtrl.configure(schedule);
-        invalidWarning.setVisible(false);
-        invalidWarning.setManaged(false);
-        views.setDisable(false);
-        int idx = views.getSelectionModel().getSelectedIndex();
-        if (idx < 0) {
-            views.getSelectionModel().selectFirst();
-            idx = 0;
-        }
-        switchView(idx);
-        viewHost.setVisible(true);
-        viewHost.setManaged(true);
-        resultOverlay.setVisible(false);
-        resultOverlay.setManaged(false);
-    }
-
-    @FXML
-    private void openTimetable() {
-        if (active != null || data == null) return;
-        Path source;
-        try {
-            source = TimetableFile.JSON.chooseSource(status.getScene().getWindow());
-        } catch (RuntimeException ex) {
-            status.setText(text("chooser.error", errorDetail(ex)));
-            return;
-        }
-        if (source == null) return;
-        Schedule loaded;
-        try {
-            loaded = repository.loadSchedule(source);
-        } catch (RuntimeException ex) {
-            showAlert(text("open.error.header"), text("load.error", source.getFileName(), errorDetail(ex)));
-            return;
-        }
-        // Always show the views so the user can inspect the data.
-        validatedSchedule = null;
-        configureViews(loaded);
-        if (!checker.validate(loaded, data, options)) {
-            ValidationReport report = checker.check(loaded, data, options);
-            String warning = "This timetable is not valid: " + report.summary();
-            invalidWarning.setText(warning);
-            invalidWarning.setVisible(true);
-            invalidWarning.setManaged(true);
-            refreshCommands();
-            status.setText(text("load.validate.error", report.summary()));
-            return;
-        }
-        // Valid: enable save/export.
-        validatedSchedule = loaded;
-        refreshCommands();
-        status.setText(text("loaded", loaded.getExams().size()));
-    }
-
-    private void showAlert(String header, String message) {
-        Alert alert = new Alert(Alert.AlertType.ERROR, message, ButtonType.OK);
-        alert.initOwner(status.getScene().getWindow());
-        alert.setHeaderText(header);
-        alert.showAndWait();
-    }
-
     private void present(SchedulingResult result) {
         if (result.status == SchedulingResult.Status.SUCCESS) {
             alternatives = List.of();
-            int exams = result.candidate.getExams().size();
-            long days = result.candidate.getExams().stream()
-                    .map(exam -> exam.getTimeSlot().getDate()).distinct().count();
-            int seats = result.candidate.getExams().stream()
-                    .mapToInt(Exam::getTotalAssignedSeats).sum();
-            validatedSchedule = result.candidate;
-            outcome.setText(text("validated"));
-            nextStep.setText(text("summary", exams, days, seats));
-            status.setText(text("validated"));
-            configureViews(validatedSchedule);
-            refreshCommands();
+            publish(result.candidate);
             return;
         }
         if (result.failureKind == null) {
@@ -454,23 +569,30 @@ public class MainController {
         if (result.unscheduledCourses != null && !result.unscheduledCourses.isEmpty()) {
             String codes = result.unscheduledCourses.stream().map(course -> course.getCourseCode())
                     .collect(Collectors.joining(", "));
-            details.append(text("unscheduled", codes)).append("\n");
+            details.append(text("unscheduled", codes)).append("\n\n");
         }
-        if (result.reasons != null) details.append(String.join("\n", result.reasons));
+        if (result.reasons != null) {
+            // The engine includes a headline before the feasibility/search details.
+            int first = result.feasibility != null && !result.reasons.isEmpty() ? 1 : 0;
+            details.append(String.join("\n", result.reasons.subList(first, result.reasons.size())));
+        }
         canAdjust = true;
+        resultPanel.getStyleClass().add("recovery");
         try {
             for (RelaxationOption option : policy.suggest(result, new ExamPeriod(period), data)) {
-                String label = switch (option.type) {
-                    case ADD_DAY -> text("more.days", option.count);
-                    case ADD_SLOT -> text("more.slots", DATE.format(option.date), option.startTime);
+                RelaxationOption reviewed = option.type == RelaxationOption.Type.ADD_SLOT
+                        && option.date != null && !availability.allows(option.date, option.startTime)
+                        ? policy.suggestSlot(new ExamPeriod(period), availability::allows) : option;
+                if (reviewed == null) continue;
+                String label = switch (reviewed.type) {
+                    case ADD_DAY -> text("more.days", reviewed.count);
+                    case ADD_SLOT -> text("more.slots", DATE.format(reviewed.date), reviewed.startTime);
                 };
                 Button button = new Button(label);
-                button.setTooltip(new Tooltip(option.description));
-                button.setOnAction(event -> reviewSuggestion(option));
+                button.setTooltip(new Tooltip(reviewed.description));
+                button.setOnAction(event -> reviewSuggestion(reviewed));
                 adjustments.getChildren().add(button);
             }
-        } catch (UnsupportedOperationException ex) {
-            details.append("\n").append(text("no.policy"));
         } catch (RuntimeException ex) {
             details.append("\n").append(text("suggest.error", errorDetail(ex)));
         }
@@ -478,8 +600,72 @@ public class MainController {
         refreshCommands();
     }
 
+    private void publish(Schedule schedule) {
+        clearAdjustments();
+        validatedSchedule = schedule;
+        published.invalidate();
+        int exams = schedule.getExams().size();
+        long days = schedule.getExams().stream().map(exam -> exam.getTimeSlot().getDate()).distinct().count();
+        int seats = schedule.getExams().stream().mapToInt(Exam::getTotalAssignedSeats).sum();
+        metrics.setText("Exams  %d     ·     Exam days  %d     ·     Assigned seats  %d".formatted(exams, days, seats));
+        outcome.setText(text("validated"));
+        nextStep.setText(text("summary", exams, days, seats));
+        status.setText(text("validated"));
+        refreshCommands();
+        if (views.getSelectionModel().isEmpty()) views.getSelectionModel().selectFirst();
+    }
+
+    private record Comparison(List<Schedule> valid, boolean exhaustive, int rejected) {}
+
+    @FXML
+    private void compareAlternatives() {
+        if (active != null || worker.isShutdown() || validatedSchedule == null) return;
+        SchedulingInputs accepted = inputs();
+        Task<Comparison> search = new Task<>() {
+            @Override protected Comparison call() {
+                SchedulingInputs copy = accepted.copy();
+                AlternativeSearchResult result = engine.generateAlternatives(copy.data(), copy.period(),
+                        copy.options(), 10, this::isCancelled);
+                if (isCancelled()) return null;
+                if (result == null || result.alternatives == null) throw new IllegalStateException(text("no.response"));
+                List<Schedule> valid = new ArrayList<>();
+                int rejected = 0;
+                for (Schedule schedule : result.alternatives) {
+                    if (isCancelled()) return null;
+                    try {
+                        accepted.validate(schedule, checker);
+                        valid.add(schedule);
+                    } catch (IllegalStateException invalid) {
+                        rejected++;
+                    }
+                }
+                return new Comparison(List.copyOf(valid), result.exhaustive, rejected);
+            }
+        };
+        runTask(search, "comparing", "compare.detail", result -> {
+            alternatives = result.valid();
+            status.setText(text("validated"));
+            showDialog("Comparison", "Compare Alternatives", (ComparisonController controller) ->
+                    controller.configure(validatedSchedule, alternatives, result.exhaustive(),
+                            result.rejected(), engine, this::selectAlternative));
+        });
+    }
+
+    private void selectAlternative(Schedule selected) {
+        if (active != null || !alternatives.contains(selected)) return;
+        try {
+            inputs().validate(selected, checker);
+        } catch (RuntimeException ex) {
+            status.setText(text("retained", errorDetail(ex)));
+            return;
+        }
+        publish(selected);
+        status.setText("Validated alternative selected. All views updated.");
+    }
+
     private void clearAdjustments() {
         canAdjust = false;
+        resultPanel.getStyleClass().remove("recovery");
         // The first control is the permanent manual edit action.
         adjustments.getChildren().remove(1, adjustments.getChildren().size());
     }
@@ -505,17 +691,9 @@ public class MainController {
         try {
             policy.apply(draft, option);
             editPeriod(draft, true);
-        } catch (UnsupportedOperationException ex) {
-            status.setText(text("no.policy"));
         } catch (RuntimeException ex) {
             status.setText(text("suggest.error", errorDetail(ex)));
         }
-    }
-
-    void applyAndRetry(ExamPeriod candidate) {
-        if (!canAdjust || active != null) return;
-        applyPeriod(candidate);
-        generateTimetable();
     }
 
     @FXML

@@ -59,6 +59,7 @@ public class RelaxationPolicy {
         if (failure == null || period == null || period.getStartDate() == null) return options;
         if (failure.status == SchedulingResult.Status.SUCCESS) return options;
         if (failure.failureKind == SchedulingResult.FailureKind.CANCELLED) return options;
+        if (failure.feasibility != null && failure.feasibility.insufficientRoomCapacity) return options;
         if (data != null && hasOversizedCourse(data)) return options;
 
         List<TimeSlot> slots = SchedulerEngine.availableSlots(period);
@@ -158,6 +159,12 @@ public class RelaxationPolicy {
 
     /** ADD_SLOT suggestion for the day with the fewest available slots, or null. */
     private RelaxationOption suggestSlot(ExamPeriod period) {
+        return suggestSlot(period, (date, time) -> true);
+    }
+
+    /** Try the next eligible day when a draft interval rules out the first suggestion. */
+    public RelaxationOption suggestSlot(ExamPeriod period,
+            java.util.function.BiPredicate<LocalDate, LocalTime> allowed) {
         List<LocalDate> days = new ArrayList<>();
         Map<LocalDate, Integer> available = new HashMap<>();
         for (int d = 0; d < period.getNumberOfDays(); d++) {
@@ -191,7 +198,7 @@ public class RelaxationPolicy {
                     break;
                 }
             }
-            if (overlaps) continue;
+            if (overlaps || !allowed.test(date, start)) continue;
 
             RelaxationOption o = new RelaxationOption();
             o.type = RelaxationOption.Type.ADD_SLOT;

@@ -33,6 +33,7 @@ class GenerationWorkflowTest {
     private FXMLLoader loader;
     private MainController main;
     private Path destination;
+    private Path source;
     private ImportRequest files;
     private final AtomicInteger runs = new AtomicInteger();
     private final ConstraintChecker checker = new ConstraintChecker();
@@ -72,6 +73,7 @@ class GenerationWorkflowTest {
                 Files.writeString(temp.resolve("courses.txt"), "SE302\n['001']"), null, null);
         fx(() -> {
             main = new MainController(scheduler, policy, checker, new ScheduleRepository()) {
+                @Override Path chooseSource() { return source; }
                 @Override Path chooseDestination(TimetableFile format) {
                     return destination;
                 }
@@ -427,14 +429,9 @@ class GenerationWorkflowTest {
     }
 
     @Test
-    void installedEngineEitherReportsItsPlaceholderOrGeneratesAndRecovers() throws Exception {
+    void installedEngineGeneratesAndRecovers() throws Exception {
         open(new SchedulerEngine(new ConflictGraphBuilder(), new RoomAssigner(), checker), new RelaxationPolicy());
         runSearch();
-        if (label("outcome").equals("Scheduling engine unavailable")) {
-            assertTrue(fx(() -> button("saveButton").isDisabled()));
-            assertFalse(fx(() -> button("runButton").isDisabled()));
-            return;
-        }
         assertEquals("Validated timetable", label("outcome"));
         Files.writeString(files.enrollmentFile(), "SE302\n['001']\nSE303\n['001']");
         fx(() -> { main.importFiles(files); return null; });
@@ -447,5 +444,112 @@ class GenerationWorkflowTest {
         destination = temp.resolve("actual.csv");
         click("exportButton");
         assertEquals(3, Files.readAllLines(destination).size());
+    }
+
+    @Test
+    void cancelledRegenerationRestoresTheSelectedTabAndPriorOutputs() throws Exception {
+        open(engine, new RelaxationPolicy());
+        runSearch();
+        CountDownLatch started = new CountDownLatch(1);
+        search = (data, period, cancelled) -> {
+            started.countDown();
+            while (!cancelled.getAsBoolean()) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+            return null;
+        };
+        fx(() -> {
+            ((TabPane) loader.getNamespace().get("views")).getSelectionModel().select(2);
+            button("runButton").fire();
+            assertTrue(((MenuItem) loader.getNamespace().get("openItem")).isDisable());
+            assertTrue(((TabPane) loader.getNamespace().get("views")).isDisabled());
+            return null;
+        });
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        click("cancelSearch");
+        awaitIdle();
+        fx(() -> {
+            assertTrue(stage.getScene().lookup("#tables").isVisible());
+            assertFalse(button("saveButton").isDisabled());
+            assertEquals(2, ((TabPane) loader.getNamespace().get("views")).getSelectionModel().getSelectedIndex());
+            assertEquals(1, ((TableView<?>) stage.getScene().lookup("#courseTable")).getItems().size());
+            return null;
+        });
+    }
+
+    @Test
+    void realEngineRespectsConfiguredNeighborsAndDoesNotWrapMidnight() throws Exception {
+        open(new SchedulerEngine(new ConflictGraphBuilder(), new RoomAssigner(), checker), new RelaxationPolicy());
+        Files.writeString(files.enrollmentFile(), "SE302\n['001']\nSE303\n['001']");
+        fx(() -> { main.importFiles(files); return null; });
+        for (List<Integer> hours : List.of(List.of(9, 14), List.of(9, 14, 16), List.of(0, 12, 22))) {
+            var draft = new ExamPeriod(DATE, 1);
+            int index = 1;
+            for (int hour : hours) draft.addSlotToDay(DATE, new TimeSlot(DATE, index++, LocalTime.of(hour, 0)));
+            fx(() -> { main.applyPeriod(draft); return null; });
+            runSearch();
+            if (hours.size() == 2) {
+                assertTrue(label("outcome").contains("No feasible"));
+                assertFalse(fx(() -> ((MenuItem) loader.getNamespace().get("adjust")).isDisable()));
+            } else {
+                assertEquals("Validated timetable", label("outcome"));
+                destination = temp.resolve("gap.csv");
+                click("exportButton");
+                String csv = Files.readString(destination);
+                assertTrue(csv.contains(",1,") && csv.contains(",3,"));
+                assertFalse(csv.contains(",2,\""));
+            }
+        }
+        var end = new TimeSlot(DATE, 12, LocalTime.of(22, 0));
+        assertTrue(end.overlapsWith(end));
+        assertFalse(new TimeSlot(DATE, 1, LocalTime.MIDNIGHT).isConsecutiveTo(end));
+    }
+
+    @Test
+    void savedEmptyDatesSurviveReopeningAndResaving() throws Exception {
+        open(new SchedulerEngine(new ConflictGraphBuilder(), new RoomAssigner(), checker), new RelaxationPolicy());
+        var draft = new ExamPeriod(DATE, 5);
+        for (int day = 0; day < 5; day++) {
+            LocalDate date = DATE.plusDays(day);
+            if (day % 2 == 0) draft.getSlotsByDay().put(date, List.of());
+            else draft.addSlotToDay(date, new TimeSlot(date, 1, LocalTime.of(9, 0)));
+        }
+        fx(() -> { main.applyPeriod(draft); return null; });
+        runSearch();
+        source = destination = temp.resolve("empty-days.json");
+        click("saveButton");
+        fx(() -> {
+            main.importFiles(files);
+            ((MenuItem) loader.getNamespace().get("openItem")).fire();
+            return null;
+        });
+        awaitIdle();
+        assertTrue(label("status").contains("Timetable loaded"));
+        assertEquals(5, fx(() -> ((ComboBox<?>) stage.getScene().lookup("#dayFilter")).getItems().size()));
+        destination = temp.resolve("resaved.json");
+        click("saveButton");
+        assertEquals(-1L, Files.mismatch(source, destination));
+    }
+
+    @Test
+    void capacityFailureDoesNotRecommendMoreTimeAndBlockedDatesAreSkipped() throws Exception {
+        var policy = new RelaxationPolicy();
+        var scheduler = new SchedulerEngine(new ConflictGraphBuilder(), new RoomAssigner(), checker);
+        var rooms = List.of(new Classroom("C203", 2), new Classroom("M101", 2));
+        rooms.getFirst().setBuildingBlock("C");
+        rooms.getLast().setBuildingBlock("M");
+        var students = List.of(new Student("001"), new Student("002"), new Student("003"));
+        var course = new Course("SE302");
+        students.forEach(course::addStudent);
+        ImportedData data = new ImportedData(rooms, List.of(course), students,
+                java.util.Set.of(), java.util.Set.of(), null, null, null, null);
+        var settings = new SchedulingOptions();
+        settings.setSameBlockAndFloor(true);
+        var draft = period();
+        var failure = scheduler.generate(data, draft, settings, () -> false);
+        assertTrue(failure.feasibility.insufficientRoomCapacity);
+        assertTrue(policy.suggest(failure, draft, data).isEmpty());
+        draft.addDay();
+        var availability = new Availability();
+        availability.blockDay(DATE);
+        assertEquals(DATE.plusDays(1), policy.suggestSlot(draft, availability::allows).date);
     }
 }

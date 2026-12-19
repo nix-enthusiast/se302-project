@@ -1,11 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-<?import javafx.scene.web.*?>
+<?import javafx.scene.web.WebView?>
 
-<BorderPane xmlns:fx="http://javafx.com/fxml/1"
-            fx:controller="edu.ieu.se302.examscheduler.ui.HelpController"
-            prefWidth="900" prefHeight="680">
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.ieu.se302.examscheduler.ui.HelpController"
+            prefWidth="1050" prefHeight="710">
     <center>
-        <WebView fx:id="webView"/>
+        <StackPane>
+            <WebView fx:id="manual" minWidth="320" minHeight="240"/>
+            <Label fx:id="message" styleClass="error" wrapText="true" textAlignment="CENTER"/>
+        </StackPane>
     </center>
+    <bottom>
+        <HBox styleClass="help-footer" spacing="12" alignment="CENTER_LEFT">
+            <Label text="AESS Help   ·   Offline" styleClass="field-title"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Button text="Reload" onAction="#reload"/>
+            <Button text="Close" cancelButton="true" onAction="#close"/>
+        </HBox>
+    </bottom>
 </BorderPane>

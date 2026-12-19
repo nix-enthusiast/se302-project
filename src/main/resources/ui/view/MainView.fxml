@@ -5,26 +5,29 @@
 
 <BorderPane xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="edu.ieu.se302.examscheduler.ui.MainController"
-            prefWidth="1000" prefHeight="640">
+            prefWidth="1100" prefHeight="740">
     <top>
         <VBox>
             <MenuBar>
                 <Menu text="_File">
                     <MenuItem fx:id="importItem" text="Import / Re-import Data…" accelerator="Shortcut+O" onAction="#openImport"/>
+                    <MenuItem fx:id="openItem" text="Open Timetable…" onAction="#openTimetable" accelerator="Shortcut+Shift+O"/>
                     <MenuItem fx:id="save" text="Save Timetable…" onAction="#saveTimetable" accelerator="Shortcut+S"/>
                     <MenuItem fx:id="export" text="Export CSV…" onAction="#exportCsv"/>
-                    <MenuItem fx:id="openItem" text="Open Timetable…" onAction="#openTimetable" accelerator="Shortcut+Shift+O"/>
                     <SeparatorMenuItem/>
                     <MenuItem text="Exit" onAction="#exit"/>
                 </Menu>
                 <Menu text="_Schedule">
                     <MenuItem fx:id="periodItem" text="Exam Period Settings…" accelerator="Shortcut+P" onAction="#openPeriod"/>
+                    <MenuItem fx:id="settings" text="Optional Scheduling Settings…" onAction="#openOptions"/>
+                    <SeparatorMenuItem/>
                     <MenuItem fx:id="generate" text="Generate" onAction="#generateTimetable"/>
+                    <MenuItem fx:id="compare" text="Compare Alternatives…" onAction="#compareAlternatives"/>
                     <MenuItem fx:id="adjust" text="Adjust Period…" onAction="#adjustPeriod"/>
                 </Menu>
                 <Menu fx:id="viewMenu" text="_View"/>
                 <Menu text="_Help">
-                    <MenuItem text="Help" onAction="#openHelp"/>
+                    <MenuItem fx:id="helpItem" text="Help" accelerator="F1" onAction="#openHelp"/>
                 </Menu>
             </MenuBar>
             <ToolBar>
@@ -35,7 +38,10 @@
                     <graphic><SVGPath styleClass="icon" content="M1 3 H15 V15 H1 Z M1 7 H15 M5 1 V5 M11 1 V5"/></graphic>
                 </Button>
                 <Separator/>
-                <Button fx:id="runButton" text="Generate" onAction="#generateTimetable" disable="${generate.disable}"/>
+                <Button fx:id="runButton" text="Generate" onAction="#generateTimetable" disable="${generate.disable}">
+                    <graphic><SVGPath styleClass="play" content="M1 1 L13 8 L1 15 Z"/></graphic>
+                </Button>
+                <Button fx:id="compareButton" text="Compare" onAction="#compareAlternatives" disable="${compare.disable}"/>
                 <Region HBox.hgrow="ALWAYS"/>
                 <Button fx:id="saveButton" text="Save Timetable" onAction="#saveTimetable" disable="${save.disable}"/>
                 <Button fx:id="exportButton" text="Export CSV" onAction="#exportCsv" disable="${export.disable}"/>
@@ -44,8 +50,12 @@
     </top>
     <center>
         <ScrollPane fitToWidth="true" fitToHeight="true" styleClass="viewport-scroll">
-            <VBox spacing="14" styleClass="workspace" minWidth="710" minHeight="-Infinity">
-                <Label text="Exam setup" styleClass="heading"/>
+            <VBox spacing="14" styleClass="workspace" minWidth="800" minHeight="-Infinity">
+                <HBox alignment="CENTER_LEFT">
+                    <Label text="Exam setup" styleClass="heading"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Hyperlink fx:id="optionLink" text="Scheduling options" onAction="#openOptions" disable="${settings.disable}"/>
+                </HBox>
                 <HBox minHeight="-Infinity" styleClass="summary" alignment="CENTER_LEFT" spacing="20">
                     <VBox spacing="5" HBox.hgrow="ALWAYS" prefWidth="380">
                         <Label text="Input data" styleClass="section"/>
@@ -59,25 +69,26 @@
                         <Label fx:id="slots" text="Each exam takes one 120-minute slot." styleClass="muted" wrapText="true"/>
                     </VBox>
                 </HBox>
-                <Label text="Timetable" styleClass="heading"/>
+                <HBox alignment="CENTER_LEFT" spacing="20">
+                    <Label text="Timetable" styleClass="heading"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Label fx:id="metrics" styleClass="muted"/>
+                </HBox>
                 <VBox VBox.vgrow="ALWAYS" styleClass="panel" minHeight="-Infinity">
                     <TabPane fx:id="views" tabClosingPolicy="UNAVAILABLE" tabMinWidth="105" minHeight="46" maxHeight="46">
-                        <Tab fx:id="classroomTab" text="Classroom"/>
-                        <Tab fx:id="studentTab" text="Student"/>
-                        <Tab fx:id="courseTab" text="Course"/>
-                        <Tab fx:id="dayTab" text="Day / time slot"/>
+                        <Tab fx:id="classroomTab" userData="ClassroomView" text="Classroom"/>
+                        <Tab fx:id="studentTab" userData="StudentView" text="Student"/>
+                        <Tab fx:id="courseTab" userData="CourseView" text="Course"/>
+                        <Tab fx:id="dayTab" userData="DayView" text="Day / time slot"/>
                     </TabPane>
-                    <Label fx:id="invalidWarning" styleClass="error" managed="false" visible="false"
-                           wrapText="true"
-                           style="-fx-padding: 8 16; -fx-background-color: #fff0ee; -fx-background-radius: 0;"/>
-                    <StackPane fx:id="viewHost" VBox.vgrow="ALWAYS" managed="false" visible="false"/>
-                    <VBox fx:id="resultOverlay" VBox.vgrow="ALWAYS" styleClass="result" spacing="10" alignment="CENTER">
+                    <StackPane fx:id="tables" VBox.vgrow="ALWAYS" managed="${tables.visible}"/>
+                    <VBox fx:id="resultPanel" managed="${resultPanel.visible}" VBox.vgrow="ALWAYS" styleClass="result" spacing="10" alignment="CENTER">
                         <ProgressIndicator fx:id="progress" progress="-1" maxWidth="44" maxHeight="44" managed="${progress.visible}"/>
                         <SVGPath fx:id="calendar" styleClass="calendar" managed="${calendar.visible}"
                                  content="M2 6 H44 V42 H2 Z M2 16 H44 M13 1 V10 M33 1 V10 M11 25 H15 M21 25 H25 M31 25 H35 M11 33 H15 M21 33 H25"/>
                         <Label fx:id="outcome" styleClass="section" wrapText="true" textAlignment="CENTER"/>
                         <Label fx:id="nextStep" styleClass="muted" wrapText="true" textAlignment="CENTER" minHeight="-Infinity"/>
-                        <Button fx:id="cancelSearch" text="Cancel generation" managed="${cancelSearch.visible}" onAction="#cancelGeneration"/>
+                        <Button fx:id="cancelSearch" text="Cancel" managed="${cancelSearch.visible}" onAction="#cancelGeneration"/>
                         <FlowPane fx:id="adjustments" alignment="CENTER" hgap="10" vgap="8" managed="${adjustments.visible}">
                             <Button text="Adjust Period…" onAction="#adjustPeriod" styleClass="primary"/>
                         </FlowPane>

@@ -3,7 +3,7 @@
 <?import javafx.scene.layout.*?>
 
 <VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.ieu.se302.examscheduler.ui.PeriodSettingsController"
-      prefWidth="770" prefHeight="610" spacing="12" styleClass="dialog-body">
+      prefWidth="850" prefHeight="710" spacing="12" styleClass="dialog-body">
     <Label text="Exam period settings" styleClass="heading"/>
     <HBox spacing="18" alignment="CENTER_LEFT">
         <VBox spacing="5">
@@ -15,7 +15,7 @@
             <TextField fx:id="days" accessibleText="Number of days" prefColumnCount="12"/>
         </VBox>
     </HBox>
-    <Label text="Select a date to edit its start times. Each exam lasts 120 minutes." styleClass="muted"/>
+    <Label text="Each slot lasts 120 minutes. A dot marks a date with blocks. Intervals also apply to new or edited slots." styleClass="muted"/>
     <HBox spacing="16" VBox.vgrow="ALWAYS" minHeight="120">
         <VBox spacing="8">
             <Label text="Exam dates" styleClass="section"/>
@@ -31,7 +31,21 @@
             <ScrollPane fx:id="scroll" fitToWidth="true" VBox.vgrow="ALWAYS" minHeight="60">
                 <VBox fx:id="rows" spacing="6" styleClass="slot-rows"/>
             </ScrollPane>
-            <Button fx:id="addButton" text="+ Add slot" onAction="#addSlot"/>
+            <HBox spacing="9">
+                <Button fx:id="addButton" text="+ Add slot" onAction="#addSlot"/>
+                <Button fx:id="blockDay" text="Block entire day" onAction="#blockWholeDay"/>
+                <Button fx:id="clearBlocks" text="Clear day blocks" onAction="#clearDayBlocks"/>
+            </HBox>
+            <VBox styleClass="range-panel" spacing="8">
+                <Label text="Block overlapping slots on the selected date" styleClass="field-title"/>
+                <HBox spacing="8" alignment="CENTER_LEFT">
+                    <Label text="From"/>
+                    <TextField fx:id="blockFrom" text="12:00" accessibleText="Block from" prefColumnCount="6"/>
+                    <Label text="Until"/>
+                    <TextField fx:id="blockUntil" text="13:00" accessibleText="Block until" prefColumnCount="6"/>
+                    <Button fx:id="blockRange" text="Block interval" onAction="#blockInterval"/>
+                </HBox>
+            </VBox>
         </VBox>
     </HBox>
     <Label fx:id="error" styleClass="error" minHeight="36" wrapText="true" maxWidth="Infinity"/>
