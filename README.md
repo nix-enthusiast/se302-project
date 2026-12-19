@@ -36,8 +36,15 @@ from the repository root in PowerShell:
 powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 ```
 
+### Build Clean Source Archive
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\create-source-zip.ps1
+```
+
 * Output installer: `target/release/AESS-Setup-1.0.0.exe`
 * Portable app image: `target/jpackage/AESS/AESS.exe`
+* Release source archive: `target/release/AESS-1.0.0-source.zip`
 * Offline Help manual: `docs/help/index.html` (bundled into `<install-dir>\docs\help\`)
 * Sample input files: `samples/` (bundled into `<install-dir>\samples\`)
 
@@ -63,13 +70,11 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 | Area | Status on `main` |
 |---|---|
 | `model`, `persistence`, `DataImporter` | Implemented |
-| `ConstraintChecker`, `ValidationReport`, `Violation`, `util`, unit tests | Implemented |
-| Offline Help (`docs/help`), icon (`assets`), sample data (`samples`), Windows installer (`installer`) | Implemented |
-| `SchedulerEngine`, `RoomAssigner`, `ConflictGraphBuilder`, `RelaxationPolicy` | In progress (stubs on `main`) |
-| `ui` controllers & FXML views | In progress (stubs on `main`) |
-
-Methods that throw `UnsupportedOperationException("TODO")` are still under
-development on feature branches.
+| `SchedulerEngine`, `RoomAssigner`, `ConflictGraphBuilder`, `RelaxationPolicy` | Implemented |
+| `ConstraintChecker`, `ValidationReport`, `Violation`, `util` | Implemented |
+| `ui` controllers, FXML views, 4 timetable views, Help viewer, comparison & availability | Implemented |
+| Offline Help (`docs/help`), icon (`assets`), sample data (`samples`), Windows installer & release scripts (`installer`) | Implemented |
+| Optional `ScheduleOptimizer` goals (OFR2) | Stubs (optional scope) |
 
 ---
 
