@@ -421,6 +421,7 @@ public class SchedulerEngine {
         long limit = opts.isSameBlockAndFloor() ? largestGroupCapacity(rooms) : totalCapacity;
         for (Course c : courses) {
             if (c.getEnrollmentCount() > limit) {
+                pc.report.insufficientRoomCapacity = true;
                 findings.add(opts.isSameBlockAndFloor()
                         ? "Course " + c.getCourseCode() + " has " + c.getEnrollmentCount()
                           + " students, but the largest group of classrooms on one building block and floor has only "
@@ -651,11 +652,13 @@ public class SchedulerEngine {
 
             // slot blocking relation (same day only, both directions)
             blockedBy = new int[m][];
+            // availableSlots is chronological. Avoid scanning unrelated dates during setup.
+            int firstOfDay = 0;
             for (int j = 0; j < m; j++) {
+                if (dayOf[j] != dayOf[firstOfDay]) firstOfDay = j;
                 List<Integer> list = new ArrayList<>();
                 TimeSlot a = slots.get(j);
-                for (int u = 0; u < m; u++) {
-                    if (dayOf[u] != dayOf[j]) continue;
+                for (int u = firstOfDay; u < m && dayOf[u] == dayOf[j]; u++) {
                     TimeSlot b = slots.get(u);
                     if (u == j || a.overlapsWith(b) || a.isConsecutiveTo(b) || b.isConsecutiveTo(a)) list.add(u);
                 }

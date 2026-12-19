@@ -3,7 +3,7 @@
 <?import javafx.scene.layout.*?>
 
 <VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.ieu.se302.examscheduler.ui.ImportController"
-      styleClass="dialog-body" prefWidth="800" prefHeight="470" spacing="12">
+      styleClass="dialog-body" prefWidth="970" prefHeight="480" spacing="12">
     <Label fx:id="heading" text="Import data" styleClass="heading"/>
     <Label fx:id="note" text="Choose the two required files. Optional lists check IDs and codes against your records." wrapText="true"/>
     <Label text="Required files" styleClass="section"/>

@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-<StackPane xmlns:fx="http://javafx.com/fxml/1"
-           fx:controller="edu.ieu.se302.examscheduler.ui.CourseViewController">
-    <TableView fx:id="table" tableMenuButtonVisible="false">
-        <placeholder><Label text="No timetable loaded"/></placeholder>
-    </TableView>
-</StackPane>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.ieu.se302.examscheduler.ui.CourseViewController"
+      spacing="12" styleClass="view-body">
+    <HBox alignment="CENTER_LEFT" spacing="12">
+        <Label text="Course code" styleClass="field-title"/>
+        <ComboBox fx:id="courseFilter" disable="${overview.selected}" editable="true" accessibleText="Course code" prefWidth="230" promptText="Type or select…"/>
+        <ToggleButton fx:id="overview" text="All courses"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Label text="Validated timetable" styleClass="verified"/>
+    </HBox>
+    <Label fx:id="courseInfo" visible="${!overview.selected}" managed="${!overview.selected}" styleClass="view-note" wrapText="true" minHeight="-Infinity"/>
+    <TableView fx:id="courseTable" visible="${!overview.selected}" managed="${!overview.selected}" accessibleText="Course timetable" VBox.vgrow="ALWAYS" minHeight="120" prefHeight="190"/>
+    <TableView fx:id="courseOverview" visible="${overview.selected}" managed="${overview.selected}"
+               accessibleText="All courses" VBox.vgrow="ALWAYS" minHeight="120" prefHeight="190"/>
+</VBox>

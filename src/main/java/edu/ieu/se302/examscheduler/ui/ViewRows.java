@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  */
 class ViewRows {
 
-    record ClassroomRow(LocalDate date, LocalTime start, String courseCode, int assigned) {}
+    record ClassroomRow(LocalDate date, int slot, LocalTime start, String courseCode, int assigned) {}
 
     record StudentRow(LocalDate date, LocalTime start, String courseCode, String roomId) {}
 
@@ -48,6 +48,7 @@ class ViewRows {
         return schedule.getExamsByClassroom(roomId).stream()
                 .map(e -> new ClassroomRow(
                         e.getTimeSlot().getDate(),
+                        e.getTimeSlot().getSlotIndex(),
                         e.getTimeSlot().getStartTime(),
                         e.getCourse().getCourseCode(),
                         e.getAssignments().stream()

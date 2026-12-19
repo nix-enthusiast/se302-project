@@ -45,7 +45,44 @@ record SchedulingInputs(ImportedData data, ExamPeriod period, SchedulingOptions 
         ImportedData snapshot = new ImportedData(rooms, courses, new ArrayList<>(students.values()),
                 Set.copyOf(data.validStudentIds()), Set.copyOf(data.validCourseCodes()),
                 data.classroomFile(), data.enrollmentFile(), data.studentListFile(), data.courseListFile());
-        return new SchedulingInputs(snapshot, new ExamPeriod(period), settings);
+        return new SchedulingInputs(snapshot, period == null ? null : new ExamPeriod(period), settings);
+    }
+
+    /** A saved file lists slots, so dates with no slots need to be restored explicitly.
+     * Check structure before allowing even a read-only rendering of untrusted input. */
+    static void prepareLoaded(Schedule loaded) {
+        ExamPeriod saved = loaded.getExamPeriod();
+        LocalDate first = saved.getStartDate();
+        int count = saved.getNumberOfDays();
+        if (count < 1 || count > 10_000 || first.toEpochDay() + count - 1 > LocalDate.MAX.toEpochDay()) {
+            throw new IllegalArgumentException(text("large.range"));
+        }
+        for (int i = 0; i < count; i++) {
+            List<TimeSlot> day = saved.getSlotsByDay().computeIfAbsent(first.plusDays(i), d -> new ArrayList<>());
+            int end = 0;
+            for (int k = 0; k < day.size(); k++) {
+                TimeSlot slot = day.get(k);
+                LocalTime start = slot.getStartTime();
+                int minute = start.toSecondOfDay() / 60;
+                if (slot.getSlotIndex() != k + 1 || start.getSecond() != 0 || start.getNano() != 0
+                        || minute < end || minute + slot.getDurationMinutes() > 1440) {
+                    throw new IllegalArgumentException(text("load.slot"));
+                }
+                end = minute + slot.getDurationMinutes();
+            }
+        }
+        if (saved.getSlotsByDay().size() != count) throw new IllegalArgumentException(text("load.slot"));
+        for (Exam exam : loaded.getExams()) {
+            requireId(exam.getCourse().getCourseCode());
+            for (ExamAssignment assignment : exam.getAssignments()) {
+                requireId(assignment.getClassroom().getRoomId());
+                for (Student student : assignment.getAssignedStudents()) requireId(student.getStudentId());
+            }
+        }
+    }
+
+    private static void requireId(String id) {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException(text("load.id"));
     }
 
     boolean usable() {
@@ -115,8 +152,8 @@ record SchedulingInputs(ImportedData data, ExamPeriod period, SchedulingOptions 
 
     void validate(Schedule schedule, ConstraintChecker checker) {
         if (!matches(schedule)) throw new IllegalStateException(text("mismatch"));
-        // TimeSlot.isConsecutiveTo compares clock times. With gaps, also ask the same
-        // checker about adjacency in configured slot order. Never publish this projection.
+        // Check the configured order separately only if the shared slot model
+        // treats adjacent positions separated by a clock gap as independent.
         if (period.getSlotsByDay().values().stream().anyMatch(SchedulingInputs::hasGap)) {
             Schedule ordered = remapSlots(schedule, slot -> slot.setStartTime(
                     LocalTime.MIDNIGHT.plusMinutes((slot.getSlotIndex() - 1L) * TimeSlot.DURATION_MINUTES)));

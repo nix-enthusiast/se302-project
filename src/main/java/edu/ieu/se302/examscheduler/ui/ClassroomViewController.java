@@ -1,72 +1,63 @@
 package edu.ieu.se302.examscheduler.ui;
 
-import edu.ieu.se302.examscheduler.model.Schedule;
-import javafx.beans.property.SimpleStringProperty;
+import edu.ieu.se302.examscheduler.model.*;
+import edu.ieu.se302.examscheduler.service.ImportedData;
 import javafx.fxml.FXML;
-import javafx.scene.control.ListView;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableView;
+import javafx.scene.control.*;
 
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
+import edu.ieu.se302.examscheduler.ui.ViewRows.ClassroomRow;
 
-/**
- * Shows all exams scheduled in a selected classroom.
- *
- * <p>Design Document: Sections 5.4, 8 — UI Layer<br>
- * Owner: Deniz</p>
- */
-public class ClassroomViewController {
+import java.util.List;
 
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("EEE, dd MMM", Locale.ENGLISH);
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+import static edu.ieu.se302.examscheduler.ui.TimetableView.*;
 
-    @FXML private ListView<String> roomList;
-    @FXML private TableView<ViewRows.ClassroomRow> table;
-
+/** Lists the assignments in one classroom, counting only the seats used in that room. */
+public class ClassroomViewController implements TimetableView {
+    @FXML private ComboBox<String> classroomFilter;
+    @FXML private TableView<ClassroomRow> classroomTable;
+    @FXML private Label classroomInfo;
+    @FXML private CheckBox assignedOnly;
+    private List<String> allIds = List.of();
     private Schedule schedule;
+    private List<Classroom> rooms = List.of();
 
     @FXML
     private void initialize() {
-        TableColumn<ViewRows.ClassroomRow, String> colDate = new TableColumn<>("Date");
-        colDate.setCellValueFactory(c -> new SimpleStringProperty(DATE.format(c.getValue().date())));
-        colDate.setPrefWidth(130);
-
-        TableColumn<ViewRows.ClassroomRow, String> colStart = new TableColumn<>("Start");
-        colStart.setCellValueFactory(c -> new SimpleStringProperty(TIME.format(c.getValue().start())));
-        colStart.setPrefWidth(60);
-
-        TableColumn<ViewRows.ClassroomRow, String> colCourse = new TableColumn<>("Course");
-        colCourse.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().courseCode()));
-        colCourse.setPrefWidth(140);
-
-        TableColumn<ViewRows.ClassroomRow, String> colStudents = new TableColumn<>("Students");
-        colStudents.setCellValueFactory(c -> new SimpleStringProperty(
-                String.valueOf(c.getValue().assigned())));
-        colStudents.setPrefWidth(80);
-
-        table.getColumns().addAll(colDate, colStart, colCourse, colStudents);
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-
-        roomList.getSelectionModel().selectedItemProperty().addListener(
-                (obs, old, roomId) -> refreshTable(roomId));
+        assignedOnly.setOnAction(event -> updateChoices());
+        prepare(classroomTable, "No exams in this classroom.");
+        dateColumn(classroomTable, 220, ClassroomRow::date);
+        column(classroomTable, "Slot", 110, ClassroomRow::slot);
+        column(classroomTable, "Start", 145, ClassroomRow::start);
+        column(classroomTable, "Course", 210, ClassroomRow::courseCode);
+        column(classroomTable, "Students in room", 165, ClassroomRow::assigned);
+        classroomFilter.valueProperty().addListener((obs, old, id) -> showRoom());
     }
 
-    void configure(Schedule schedule) {
-        this.schedule = schedule;
-        roomList.getItems().setAll(ViewRows.classroomsInSchedule(schedule));
-        if (!roomList.getItems().isEmpty()) {
-            roomList.getSelectionModel().selectFirst();
-        } else {
-            table.getItems().clear();
-        }
+    @Override public void refresh(Schedule current, ImportedData inputs) {
+        schedule = current;
+        rooms = current == null || inputs == null ? List.of() : inputs.classrooms();
+        allIds = rooms.stream().map(Classroom::getRoomId).sorted().toList();
+        assignedOnly.setDisable(inputs == null);
+        if (current == null || inputs == null) assignedOnly.setSelected(current != null);
+        updateChoices();
     }
 
-    private void refreshTable(String roomId) {
-        if (roomId == null || schedule == null) {
-            table.getItems().clear();
-            return;
-        }
-        table.getItems().setAll(ViewRows.classroomRows(schedule, roomId));
+    private void updateChoices() {
+        populate(classroomFilter, schedule != null && assignedOnly.isSelected()
+                ? ViewRows.classroomsInSchedule(schedule) : allIds);
+        showRoom();
+    }
+
+    private void showRoom() {
+        classroomTable.getItems().clear();
+        classroomInfo.setText("");
+        String id = classroomFilter.getValue();
+        if (schedule == null || id == null) return;
+        classroomTable.getItems().setAll(ViewRows.classroomRows(schedule, id));
+        classroomTable.sort();
+        int seats = classroomTable.getItems().stream().mapToInt(ClassroomRow::assigned).sum();
+        rooms.stream().filter(room -> id.equals(room.getRoomId())).findFirst().ifPresent(room ->
+                classroomInfo.setText("Room capacity   " + room.getCapacity() + " seats     ·     Scheduled exams   "
+                        + classroomTable.getItems().size() + "     ·     Assigned seats   " + seats));
     }
 }

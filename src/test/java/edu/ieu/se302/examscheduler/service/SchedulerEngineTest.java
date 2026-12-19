@@ -472,12 +472,12 @@ class SchedulerEngineTest {
      */
     @Test
     void engineReadsRoomPreferenceOnce_andNeverCallsScore_whenGoalIsSet() throws Exception {
-        boolean[] roomPreferenceCalled = {false};
+        int[] roomPreferenceCalls = {0};
         boolean[] scoreCalled = {false};
         OptimizationGoal spy = new OptimizationGoal() {
             @Override public String getName() { return "spy"; }
             @Override public RoomPreference roomPreference() {
-                roomPreferenceCalled[0] = true;
+                roomPreferenceCalls[0]++;
                 return RoomPreference.MIN_WASTE;
             }
             @Override public double score(Schedule s) {
@@ -493,7 +493,7 @@ class SchedulerEngineTest {
         SchedulingResult result = engine().generate(d, new ExamPeriod(MONDAY, 10), opts, () -> false);
 
         assertEquals(SchedulingResult.Status.SUCCESS, result.status);
-        assertTrue(roomPreferenceCalled[0],
+        assertEquals(1, roomPreferenceCalls[0],
                 "SchedulerEngine must read goal.roomPreference() when a goal is configured");
         assertFalse(scoreCalled[0],
                 "SchedulerEngine must never call goal.score() — ScheduleOptimizer is not invoked by the engine");

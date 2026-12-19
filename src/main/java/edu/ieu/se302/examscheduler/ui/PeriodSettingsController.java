@@ -12,17 +12,15 @@ import javafx.util.converter.LocalDateStringConverter;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.time.format.ResolverStyle;
 import java.util.*;
 
 import static edu.ieu.se302.examscheduler.ui.MainController.DATE;
 import static edu.ieu.se302.examscheduler.ui.MainController.text;
+import static edu.ieu.se302.examscheduler.ui.TimeRange.TIME;
 
+/** Edits an independent period draft, including blocked slots, before confirmation. */
 public class PeriodSettingsController {
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
-            .withResolverStyle(ResolverStyle.STRICT);
     private static final int MINUTES_PER_DAY = 24 * 60;
 
     @FXML private DatePicker start;
@@ -34,16 +32,21 @@ public class PeriodSettingsController {
     @FXML private VBox rows;
     @FXML private Label error;
     @FXML private Button applyButton;
+    @FXML private TextField blockFrom;
+    @FXML private TextField blockUntil;
+    @FXML private Button clearBlocks;
+    @FXML private Button blockDay;
+    @FXML private Button addButton;
 
     private MainController main;
     private boolean retry;
     // Keep raw text, including incomplete edits, across date changes. No shared mutable slots.
     private final Map<LocalDate, List<String>> draft = new HashMap<>();
-    // A recovery draft must not silently reopen a slot the accepted period blocks.
-    private final Map<LocalDate, Set<String>> unavailable = new HashMap<>();
+    private Availability availability;
 
     void configure(MainController main, ExamPeriod current) {
         this.main = main;
+        availability = main.availabilityDraft();
         start.setConverter(new LocalDateStringConverter(DATE, DATE));
         start.setValue(current == null ? LocalDate.now() : current.getStartDate());
         days.setText(current == null ? "5" : Integer.toString(current.getNumberOfDays()));
@@ -54,7 +57,7 @@ public class PeriodSettingsController {
                     String time = TIME.format(slot.getStartTime());
                     times.add(time);
                     if (!slot.isAvailable() || current.getUnavailableSlots().contains(slot)) {
-                        unavailable.computeIfAbsent(date, ignored -> new HashSet<>()).add(time);
+                        if (availability.allows(date, slot.getStartTime())) availability.blockSlot(date, slot.getStartTime());
                     }
                 }
                 draft.put(date, times);
@@ -64,7 +67,7 @@ public class PeriodSettingsController {
             @Override
             protected void updateItem(LocalDate date, boolean empty) {
                 super.updateItem(date, empty);
-                setText(empty ? null : DATE.format(date));
+                setText(empty ? null : DATE.format(date) + (availability.hasBlocks(date) ? "   •" : ""));
             }
         });
         dates.getSelectionModel().selectedItemProperty().addListener((obs, old, date) -> {
@@ -116,8 +119,19 @@ public class PeriodSettingsController {
                 : List.of("09:00", "11:00", "13:00", "15:00", "17:00"));
     }
 
+    private boolean blocked(LocalDate date, String input) {
+        try {
+            return !availability.allows(date, LocalTime.parse(input.strip(), TIME));
+        } catch (DateTimeParseException incomplete) {
+            return false;
+        }
+    }
+
     private void showDay(LocalDate date) {
         dayTitle.setText(DATE.format(date));
+        addButton.setDisable(availability.wholeDay(date));
+        blockDay.setDisable(availability.wholeDay(date));
+        clearBlocks.setDisable(!availability.hasBlocks(date));
         rows.getChildren().clear();
         List<String> times = draft.computeIfAbsent(date, PeriodSettingsController::defaults);
         for (int i = 0; i < times.size(); i++) {
@@ -132,23 +146,68 @@ public class PeriodSettingsController {
                 times.set(index, value);
                 error.setText("");
             });
-            boolean blocked = unavailable.getOrDefault(date, Set.of()).contains(times.get(i));
+            boolean blocked = blocked(date, times.get(i));
             input.setEditable(!blocked);
+            if (blocked) input.getStyleClass().add("blocked");
             Label duration = new Label(text(blocked ? "blocked" : "duration"));
+            if (!blocked) input.textProperty().addListener((obs, old, value) ->
+                    duration.setText(text(blocked(date, value) ? "blocked" : "duration")));
             duration.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(duration, Priority.ALWAYS);
-            Button remove = new Button(text("remove"));
-            remove.setDisable(blocked);
-            remove.setAccessibleText(text("remove.label", i + 1));
+            Button remove = new Button(blocked ? "Unblock" : text("remove"));
+            remove.setAccessibleText(blocked ? "Unblock slot " + (i + 1) : text("remove.label", i + 1));
             remove.setOnAction(event -> {
-                times.remove(index);
-                error.setText("");
-                showDay(date);
+                if (blocked) {
+                    availability.unblock(date, LocalTime.parse(times.get(index).strip(), TIME), times);
+                } else {
+                    times.remove(index);
+                }
+                refreshBlocks(date);
             });
             HBox row = new HBox(12, slot, input, duration, remove);
             row.setAlignment(Pos.CENTER_LEFT);
             rows.getChildren().add(row);
         }
+    }
+
+    @FXML
+    private void blockWholeDay() {
+        markBlocked(true);
+    }
+
+    @FXML
+    private void blockInterval() {
+        markBlocked(false);
+    }
+
+    private void markBlocked(boolean all) {
+        LocalDate date = dates.getSelectionModel().getSelectedItem();
+        if (date == null) return;
+        List<String> times = draft.get(date);
+        Set<LocalTime> starts = new TreeSet<>();
+        try {
+            for (String value : times) addStart(starts, value);
+            if (all) availability.blockDay(date);
+            else availability.block(TimeRange.parse(date, blockFrom.getText(), blockUntil.getText()));
+        } catch (IllegalArgumentException ex) {
+            error.setText(ex.getMessage());
+            return;
+        }
+        times.replaceAll(String::strip);
+        refreshBlocks(date);
+    }
+
+    @FXML
+    private void clearDayBlocks() {
+        LocalDate date = dates.getSelectionModel().getSelectedItem();
+        availability.clear(date);
+        refreshBlocks(date);
+    }
+
+    private void refreshBlocks(LocalDate date) {
+        error.setText("");
+        dates.refresh();
+        showDay(date);
     }
 
     @FXML
@@ -192,18 +251,18 @@ public class PeriodSettingsController {
             for (LocalTime time : starts) {
                 TimeSlot slot = new TimeSlot(date, index++, time);
                 candidate.addSlotToDay(date, slot);
-                if (unavailable.getOrDefault(date, Set.of()).contains(TIME.format(time))) {
+                if (!availability.allows(date, time)) {
                     candidate.markUnavailable(slot);
                 }
             }
         }
         if (candidate.getAllAvailableSlots().isEmpty()) {
-            error.setText(text("empty.period"));
+            error.setText(dates.getItems().stream().noneMatch(availability::hasBlocks) ? text("empty.period") : "Leave at least one available slot in the exam period.");
             return;
         }
         cancel();
-        if (retry) main.applyAndRetry(candidate);
-        else main.applyPeriod(candidate);
+        availability.retain(candidate.getSlotsByDay().keySet());
+        main.acceptPeriod(candidate, availability, retry);
     }
 
     private static void addStart(Set<LocalTime> starts, String input) {

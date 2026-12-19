@@ -52,7 +52,9 @@ public class ScheduleRepository {
                     TimeSlot slot = new TimeSlot(LocalDate.parse(item.date), item.slotIndex, LocalTime.parse(item.startTime));
                     slot.setAvailable(item.available);
                     period.addSlotToDay(slot.getDate(), slot);
-                    slotsByKey.put(slotKey(item.date, item.slotIndex), slot);
+                    if (slotsByKey.putIfAbsent(slotKey(item.date, item.slotIndex), slot) != null) {
+                        throw new IllegalArgumentException("Duplicate timetable slot.");
+                    }
                     if (!item.available) period.markUnavailable(slot);
                 }
             }
@@ -62,6 +64,10 @@ public class ScheduleRepository {
             if (saved.exams != null) {
                 for (SavedExam item : saved.exams) {
                     Course course = courses.computeIfAbsent(item.courseCode, Course::new);
+                    // Only older files without a period slot list may infer slots from exams.
+                    if (saved.periodSlots != null && !slotsByKey.containsKey(slotKey(item.date, item.slotIndex))) {
+                        throw new IllegalArgumentException("Exam refers to an unconfigured slot.");
+                    }
                     TimeSlot slot = slotsByKey.computeIfAbsent(slotKey(item.date, item.slotIndex),
                             key -> {
                                 TimeSlot created = new TimeSlot(LocalDate.parse(item.date), item.slotIndex,
@@ -69,6 +75,9 @@ public class ScheduleRepository {
                                 period.addSlotToDay(created.getDate(), created);
                                 return created;
                             });
+                    if (!slot.getStartTime().equals(LocalTime.parse(item.startTime))) {
+                        throw new IllegalArgumentException("Exam time differs from the configured slot.");
+                    }
                     Exam exam = new Exam(course, slot);
                     if (item.assignments != null) {
                         for (SavedAssignment assignmentData : item.assignments) {

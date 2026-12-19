@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-<SplitPane dividerPositions="0.25" xmlns:fx="http://javafx.com/fxml/1"
-           fx:controller="edu.ieu.se302.examscheduler.ui.ClassroomViewController">
-    <ListView fx:id="roomList"/>
-    <TableView fx:id="table" tableMenuButtonVisible="false">
-        <placeholder><Label text="Select a classroom from the list"/></placeholder>
-    </TableView>
-</SplitPane>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.ieu.se302.examscheduler.ui.ClassroomViewController"
+      spacing="12" styleClass="view-body">
+    <HBox alignment="CENTER_LEFT" spacing="12">
+        <Label text="Classroom ID" styleClass="field-title"/>
+        <ComboBox fx:id="classroomFilter" editable="false" accessibleText="Classroom ID" prefWidth="230"/>
+        <CheckBox fx:id="assignedOnly" text="Assigned only"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Label text="Validated timetable" styleClass="verified"/>
+    </HBox>
+    <TableView fx:id="classroomTable" accessibleText="Classroom timetable" VBox.vgrow="ALWAYS" minHeight="120" prefHeight="190"/>
+    <Label fx:id="classroomInfo" styleClass="view-note" wrapText="true" minHeight="-Infinity"/>
+</VBox>

@@ -14,6 +14,9 @@ public class FeasibilityReport {
     /** {@code true} if infeasibility has been proven mathematically. */
     public boolean provenInfeasible;
 
+    /** Adding dates or times cannot fix a course exceeding the applicable room capacity. */
+    public boolean insufficientRoomCapacity;
+
     /** Human-readable explanations for each finding. */
     public List<String> findings;
 
