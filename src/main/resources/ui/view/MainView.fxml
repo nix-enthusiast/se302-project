@@ -13,6 +13,7 @@
                     <MenuItem fx:id="importItem" text="Import / Re-import Data…" accelerator="Shortcut+O" onAction="#openImport"/>
                     <MenuItem fx:id="save" text="Save Timetable…" onAction="#saveTimetable" accelerator="Shortcut+S"/>
                     <MenuItem fx:id="export" text="Export CSV…" onAction="#exportCsv"/>
+                    <MenuItem fx:id="openItem" text="Open Timetable…" onAction="#openTimetable" accelerator="Shortcut+Shift+O"/>
                     <SeparatorMenuItem/>
                     <MenuItem text="Exit" onAction="#exit"/>
                 </Menu>
@@ -61,12 +62,16 @@
                 <Label text="Timetable" styleClass="heading"/>
                 <VBox VBox.vgrow="ALWAYS" styleClass="panel" minHeight="-Infinity">
                     <TabPane fx:id="views" tabClosingPolicy="UNAVAILABLE" tabMinWidth="105" minHeight="46" maxHeight="46">
-                        <Tab text="Classroom"/>
-                        <Tab text="Student"/>
-                        <Tab text="Course"/>
-                        <Tab text="Day / time slot"/>
+                        <Tab fx:id="classroomTab" text="Classroom"/>
+                        <Tab fx:id="studentTab" text="Student"/>
+                        <Tab fx:id="courseTab" text="Course"/>
+                        <Tab fx:id="dayTab" text="Day / time slot"/>
                     </TabPane>
-                    <VBox VBox.vgrow="ALWAYS" styleClass="result" spacing="10" alignment="CENTER">
+                    <Label fx:id="invalidWarning" styleClass="error" managed="false" visible="false"
+                           wrapText="true"
+                           style="-fx-padding: 8 16; -fx-background-color: #fff0ee; -fx-background-radius: 0;"/>
+                    <StackPane fx:id="viewHost" VBox.vgrow="ALWAYS" managed="false" visible="false"/>
+                    <VBox fx:id="resultOverlay" VBox.vgrow="ALWAYS" styleClass="result" spacing="10" alignment="CENTER">
                         <ProgressIndicator fx:id="progress" progress="-1" maxWidth="44" maxHeight="44" managed="${progress.visible}"/>
                         <SVGPath fx:id="calendar" styleClass="calendar" managed="${calendar.visible}"
                                  content="M2 6 H44 V42 H2 Z M2 16 H44 M13 1 V10 M33 1 V10 M11 25 H15 M21 25 H25 M31 25 H35 M11 33 H15 M21 33 H25"/>

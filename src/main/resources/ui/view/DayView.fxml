@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<SplitPane dividerPositions="0.22" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="edu.ieu.se302.examscheduler.ui.DayViewController">
+    <ListView fx:id="dateList"/>
+    <TableView fx:id="table" tableMenuButtonVisible="false">
+        <placeholder><Label text="Select a day from the list"/></placeholder>
+    </TableView>
+</SplitPane>
