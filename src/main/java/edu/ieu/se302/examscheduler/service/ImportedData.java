@@ -19,8 +19,11 @@ public record ImportedData(
         Path studentListFile,
         Path courseListFile) {
 
-    public int totalCapacity() {
-        return classrooms.stream().mapToInt(Classroom::getCapacity).sum();
+    /** A12: returns long to avoid int overflow when any classroom capacity is very large. */
+    public long totalCapacity() {
+        long sum = 0;
+        for (Classroom r : classrooms) sum += r.getCapacity();
+        return sum;
     }
 
     public int totalEnrollments() {
