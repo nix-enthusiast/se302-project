@@ -379,7 +379,8 @@ public class SchedulerEngine {
             sorted.sort(Comparator.comparing(TimeSlot::getStartTime, Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparingInt(TimeSlot::getSlotIndex));
             for (TimeSlot t : sorted) {
-                if (t != null && t.isAvailable() && !blocked.contains(new Blocked(t)) && t.getStartTime() != null) result.add(t);
+                if (t != null && t.isAvailable() && !blocked.contains(new Blocked(t))
+                        && t.getStartTime() != null && period.allowsStart(date, t.getStartTime())) result.add(t);
             }
         }
         return result;
@@ -593,7 +594,8 @@ public class SchedulerEngine {
             for (TimeSlot slot : day) {
                 if (stopped.getAsBoolean()) return List.of();
                 if (slot == null || !entry.getKey().equals(slot.getDate()) || slot.getStartTime() == null
-                        || slot.getStartTime().isAfter(LocalTime.of(22, 0)) || slot.getStartTime().getNano() != 0) {
+                        || slot.getStartTime().isAfter(LocalTime.of(22, 0))
+                        || slot.getStartTime().getSecond() != 0 || slot.getStartTime().getNano() != 0) {
                     return List.of("Each slot needs a matching date and a two-hour interval within that day.");
                 }
             }
@@ -603,10 +605,19 @@ public class SchedulerEngine {
                 if (previous != null && previous.overlapsWith(slot)) {
                     return detectOverlappingSlots(List.of(previous, slot));
                 }
-                if (slot.getSlotIndex() < 0 || previous != null && slot.getSlotIndex() <= previous.getSlotIndex()) {
-                    return List.of("Slot numbers must increase in chronological order.");
+                // Count every configured slot, including blocked starts. Older service clients start at zero.
+                int index = slot.getSlotIndex();
+                if (previous == null ? index < 0 || index > 1 : index != previous.getSlotIndex() + 1) {
+                    return List.of("Slot numbers must be consecutive in chronological order.");
                 }
                 previous = slot;
+            }
+        }
+        if (!stopped.getAsBoolean() && !period.getRestrictions().isEmpty()) {
+            try {
+                period.effectiveRestrictions();
+            } catch (IllegalArgumentException invalid) {
+                return List.of(invalid.getMessage());
             }
         }
         return List.of();

@@ -5,6 +5,7 @@ import edu.ieu.se302.examscheduler.service.ConstraintChecker;
 import edu.ieu.se302.examscheduler.service.ImportedData;
 import edu.ieu.se302.examscheduler.service.SchedulingOptions;
 import edu.ieu.se302.examscheduler.service.ValidationReport;
+import edu.ieu.se302.examscheduler.util.Identifiers;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -71,7 +72,7 @@ record SchedulingInputs(ImportedData data, ExamPeriod period, SchedulingOptions 
             }
         }
         if (saved.getSlotsByDay().size() != count) throw new IllegalArgumentException(text("load.slot"));
-        Availability.from(saved);
+        saved.setRestrictions(saved.effectiveRestrictions());
         for (Exam exam : loaded.getExams()) {
             requireId(exam.getCourse().getCourseCode());
             for (ExamAssignment assignment : exam.getAssignments()) {
@@ -82,7 +83,7 @@ record SchedulingInputs(ImportedData data, ExamPeriod period, SchedulingOptions 
     }
 
     private static void requireId(String id) {
-        if (id == null || id.isBlank()) throw new IllegalArgumentException(text("load.id"));
+        if (!Identifiers.valid(id)) throw new IllegalArgumentException(text("load.id"));
     }
 
     boolean usable() {

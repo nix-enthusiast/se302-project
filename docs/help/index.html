@@ -34,7 +34,10 @@
             <h1>Input file formats</h1>
             <p>
                 AESS reads plain-text input files encoded in <strong>UTF-8</strong>. Blank lines and leading or trailing
-                spaces are ignored during import. You must import a <strong>classroom file</strong> and a
+                spaces are ignored during import. IDs must contain visible text. AESS trims surrounding
+                Unicode spaces before matching IDs and rejects invisible formatting characters.
+                Separate student IDs with commas. A space inside an ID does not start a new ID.
+                You must import a <strong>classroom file</strong> and a
                 <strong>course enrollment file</strong> before generating a timetable. Two optional reference lists
                 (valid student IDs and valid course codes) may also be imported for cross-checking.
             </p>
@@ -283,7 +286,9 @@ CENG201</pre>
                 Import the matching classroom and enrollment files first. AESS checks the saved slots, courses,
                 students, rooms and assignments. If you have already configured a period, it must match.
                 Otherwise choose <strong>Apply</strong> to adopt the saved period or cancel to keep your session.
-                Newly saved files preserve blocked days, ranges and exceptions. Older files retain individual
+                For older files, AESS disregards a previously inferred location for an ambiguous room
+                code such as <code>R1</code>. The imported room ID, capacity and assignments must still match.
+                Duplicate JSON fields are rejected. Newly saved files preserve blocked days, ranges and exceptions. Older files retain individual
                 slot flags only. Re-enter any ranges before changing start times in an older timetable.
             </p>
             <p>

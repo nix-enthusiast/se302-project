@@ -1,6 +1,8 @@
 package edu.ieu.se302.examscheduler.persistence;
 
 import edu.ieu.se302.examscheduler.model.Classroom;
+import edu.ieu.se302.examscheduler.util.Identifiers;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -8,8 +10,20 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public class ClassroomFileParser {
+    private static final Pattern LOCATION = Pattern.compile("^([A-Za-z]+)(\\d)\\d+$");
+    private static final Pattern LEGACY_LOCATION = Pattern.compile("^([A-Za-z]+)(\\d)(.*)$");
+
+    /** Only undo the exact inference previously made for an ID that is now opaque. */
+    static boolean obsoleteLocation(String id, String block, int floor) {
+        if (id == null || LOCATION.matcher(id).matches()) return false;
+        var previous = LEGACY_LOCATION.matcher(id);
+        return previous.matches() && previous.group(1).equals(block)
+                && Integer.parseInt(previous.group(2)) == floor;
+    }
+
     public List<Classroom> parse(Path filePath) throws FileFormatException {
         if (filePath == null) throw new FileFormatException("<null>", 0, "File path is required.");
         List<Classroom> classrooms = new ArrayList<>();
@@ -21,7 +35,7 @@ public class ClassroomFileParser {
             }
             boolean headerSkipped = false;
             for (int i = 0; i < lines.size(); i++) {
-                String line = lines.get(i).trim();
+                String line = Identifiers.strip(lines.get(i));
                 if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
                 if (!headerSkipped) {
                     if (line.matches(".*[;:]\\s*[+-]?\\d+")) {
@@ -32,16 +46,16 @@ public class ClassroomFileParser {
                 }
                 String[] fields = line.split("[;:]", -1);
                 if (fields.length != 2) throw error(filePath, i + 1, "Expected ID;Capacity or ID:Capacity.");
-                String id = fields[0].trim();
+                String id = Identifiers.strip(fields[0]);
                 if (id.isEmpty()) throw error(filePath, i + 1, "Classroom ID cannot be empty.");
+                if (!Identifiers.valid(id)) throw error(filePath, i + 1, "Invalid character in classroom ID.");
                 int capacity;
-                try { capacity = Integer.parseInt(fields[1].trim()); }
+                try { capacity = Integer.parseInt(Identifiers.strip(fields[1])); }
                 catch (NumberFormatException ex) { throw error(filePath, i + 1, "Capacity must be an integer."); }
                 if (capacity <= 0) throw error(filePath, i + 1, "Capacity must be greater than zero.");
                 if (!seenIds.add(id)) throw error(filePath, i + 1, "Duplicate classroom ID: " + id);
                 Classroom classroom = new Classroom(id, capacity);
-                java.util.regex.Matcher location = java.util.regex.Pattern
-                        .compile("^([A-Za-z]+)(\\d)\\d+$").matcher(id);
+                var location = LOCATION.matcher(id);
                 if (location.matches()) {
                     classroom.setBuildingBlock(location.group(1));
                     classroom.setFloor(Integer.parseInt(location.group(2)));

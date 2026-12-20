@@ -2,6 +2,10 @@ package edu.ieu.se302.examscheduler.persistence;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonSyntaxException;
+import com.google.gson.Strictness;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import edu.ieu.se302.examscheduler.model.Classroom;
 import edu.ieu.se302.examscheduler.model.Course;
 import edu.ieu.se302.examscheduler.model.Exam;
@@ -12,20 +16,25 @@ import edu.ieu.se302.examscheduler.model.Student;
 import edu.ieu.se302.examscheduler.model.TimeSlot;
 
 import java.io.IOException;
-import java.io.Reader;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class ScheduleRepository {
-    private final Gson gson = new GsonBuilder().setStrictness(com.google.gson.Strictness.STRICT).setPrettyPrinting().create();
+    private static final int FORMAT_VERSION = 2;
+    private final Gson gson = new GsonBuilder().setStrictness(Strictness.STRICT).setPrettyPrinting().create();
 
     public void saveSchedule(Schedule schedule, Path targetPath) {
         requireValid(schedule);
@@ -40,9 +49,15 @@ public class ScheduleRepository {
 
     public Schedule loadSchedule(Path sourcePath) {
         if (sourcePath == null) throw new IllegalArgumentException("Source path is required.");
-        try (Reader reader = Files.newBufferedReader(sourcePath, StandardCharsets.UTF_8)) {
-            SavedSchedule saved = gson.fromJson(reader, SavedSchedule.class);
+        try {
+            String json = Files.readString(sourcePath, StandardCharsets.UTF_8);
+            checkMemberNames(json);
+            SavedSchedule saved = gson.fromJson(json, SavedSchedule.class);
             if (saved == null || saved.startDate == null) throw new IllegalArgumentException("Invalid schedule JSON.");
+            if (saved.formatVersion != null && saved.formatVersion != FORMAT_VERSION) {
+                throw new IllegalArgumentException("Unsupported timetable format version.");
+            }
+            boolean legacyLocations = saved.formatVersion == null && saved.restrictions == null;
             ExamPeriod period = new ExamPeriod(LocalDate.parse(saved.startDate), saved.numberOfDays);
             if (saved.restrictions != null) period.setRestrictions(saved.restrictions);
             Map<String, TimeSlot> slotsByKey = new LinkedHashMap<>();
@@ -85,8 +100,11 @@ public class ScheduleRepository {
                     if (item.assignments != null) {
                         for (SavedAssignment assignmentData : item.assignments) {
                             Classroom room = new Classroom(assignmentData.classroomId, assignmentData.capacity);
-                            room.setBuildingBlock(assignmentData.buildingBlock);
-                            room.setFloor(assignmentData.floor);
+                            if (!legacyLocations || !ClassroomFileParser.obsoleteLocation(
+                                    room.getRoomId(), assignmentData.buildingBlock, assignmentData.floor)) {
+                                room.setBuildingBlock(assignmentData.buildingBlock);
+                                room.setFloor(assignmentData.floor);
+                            }
                             ExamAssignment assignment = new ExamAssignment(room);
                             if (assignmentData.studentIds != null) {
                                 for (String id : assignmentData.studentIds) {
@@ -107,17 +125,51 @@ public class ScheduleRepository {
         }
     }
 
+    // Check the exact input that will be mapped. Gson otherwise silently keeps the last value.
+    private static void checkMemberNames(String json) {
+        var objects = new ArrayDeque<Set<String>>();
+        try (JsonReader reader = new JsonReader(new StringReader(json))) {
+            reader.setStrictness(Strictness.STRICT);
+            while (reader.peek() != JsonToken.END_DOCUMENT) {
+                switch (reader.peek()) {
+                    case BEGIN_ARRAY -> reader.beginArray();
+                    case END_ARRAY -> reader.endArray();
+                    case BEGIN_OBJECT -> {
+                        reader.beginObject();
+                        objects.push(new HashSet<>());
+                    }
+                    case END_OBJECT -> {
+                        reader.endObject();
+                        objects.pop();
+                    }
+                    case NAME -> {
+                        if (!objects.element().add(reader.nextName())) {
+                            throw new JsonSyntaxException("Duplicate JSON field at " + reader.getPath());
+                        }
+                    }
+                    default -> reader.skipValue();
+                }
+            }
+        } catch (IOException invalid) {
+            throw new JsonSyntaxException(invalid);
+        }
+    }
+
+    private static int outputIndex(ExamPeriod period, TimeSlot slot) {
+        boolean zeroBased = period.getSlotsByDay().getOrDefault(slot.getDate(), List.of())
+                .stream().anyMatch(s -> s.getSlotIndex() == 0);
+        return slot.getSlotIndex() + (zeroBased ? 1 : 0);
+    }
+
     public void exportToCsv(Schedule schedule, Path csvPath) {
         requireValid(schedule);
         if (csvPath == null) throw new IllegalArgumentException("CSV path is required.");
         StringBuilder csv = new StringBuilder("Date,Slot,StartTime,CourseCode,ClassroomID,AssignedStudentCount\n");
         for (Exam exam : schedule.getExams()) {
             TimeSlot slot = exam.getTimeSlot();
-            boolean zeroBased = schedule.getExamPeriod().getSlotsByDay().getOrDefault(slot.getDate(), List.of())
-                    .stream().anyMatch(s -> s.getSlotIndex() == 0);
             for (ExamAssignment assignment : exam.getAssignments()) {
                 csv.append(csv(slot.getDate().toString())).append(',')
-                        .append(slot.getSlotIndex() + (zeroBased ? 1L : 0L)).append(',')
+                        .append(outputIndex(schedule.getExamPeriod(), slot)).append(',')
                         .append(csv(slot.getStartTime().toString())).append(',')
                         .append(csv(exam.getCourse().getCourseCode())).append(',')
                         .append(csv(assignment.getClassroom().getRoomId())).append(',')
@@ -157,12 +209,15 @@ public class ScheduleRepository {
         ExamPeriod period = schedule.getExamPeriod();
         saved.startDate = period.getStartDate().toString();
         saved.numberOfDays = period.getNumberOfDays();
-        saved.restrictions = period.getRestrictions();
+        saved.formatVersion = FORMAT_VERSION;
+        saved.restrictions = period.effectiveRestrictions();
         saved.periodSlots = new ArrayList<>();
         for (Map.Entry<LocalDate, List<TimeSlot>> day : period.getSlotsByDay().entrySet()) {
-            for (TimeSlot slot : day.getValue()) {
+            var chronological = new ArrayList<>(day.getValue());
+            chronological.sort(Comparator.comparing(TimeSlot::getStartTime));
+            for (TimeSlot slot : chronological) {
                 SavedSlot item = new SavedSlot();
-                item.date = slot.getDate().toString(); item.slotIndex = slot.getSlotIndex();
+                item.date = slot.getDate().toString(); item.slotIndex = outputIndex(period, slot);
                 item.startTime = slot.getStartTime().toString(); item.available = slot.isAvailable();
                 saved.periodSlots.add(item);
             }
@@ -172,7 +227,7 @@ public class ScheduleRepository {
             SavedExam item = new SavedExam();
             item.courseCode = exam.getCourse().getCourseCode();
             item.date = exam.getTimeSlot().getDate().toString();
-            item.slotIndex = exam.getTimeSlot().getSlotIndex();
+            item.slotIndex = outputIndex(period, exam.getTimeSlot());
             item.startTime = exam.getTimeSlot().getStartTime().toString();
             item.assignments = new ArrayList<>();
             for (ExamAssignment assignment : exam.getAssignments()) {
@@ -196,6 +251,7 @@ public class ScheduleRepository {
     private static String slotKey(String date, int index) { return date + "#" + index; }
 
     private static class SavedSchedule {
+        Integer formatVersion;
         List<ExamPeriod.Restriction> restrictions;
         String startDate; int numberOfDays; List<SavedSlot> periodSlots; List<SavedExam> exams;
     }

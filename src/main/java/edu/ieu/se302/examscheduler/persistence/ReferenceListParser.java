@@ -1,5 +1,7 @@
 package edu.ieu.se302.examscheduler.persistence;
 
+import edu.ieu.se302.examscheduler.util.Identifiers;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,7 +39,7 @@ public class ReferenceListParser {
             }
             boolean headerSkipped = false;
             for (int i = 0; i < lines.size(); i++) {
-                String line = lines.get(i).trim();
+                String line = Identifiers.strip(lines.get(i));
                 if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
                 if (!headerSkipped) {
                     if (line.matches(".*;\\s*[+-]?\\d+")) {
@@ -47,7 +49,7 @@ public class ReferenceListParser {
                     continue;
                 }
                 String[] fields = line.split(";", -1);
-                if (fields.length > 2 || fields[0].trim().isEmpty()) {
+                if (fields.length > 2 || Identifiers.strip(fields[0]).isEmpty()) {
                     throw new FileFormatException(filePath.getFileName().toString(), i + 1,
                             "Expected one identifier, optionally followed by a priority.");
                 }
@@ -55,13 +57,16 @@ public class ReferenceListParser {
                 if (fields.length == 2) {
                     if (!allowPriority) throw new FileFormatException(filePath.getFileName().toString(), i + 1,
                             "Expected a student identifier without a priority.");
-                    try { priority = Integer.parseInt(fields[1].trim()); }
+                    try { priority = Integer.parseInt(Identifiers.strip(fields[1])); }
                     catch (NumberFormatException ex) {
                         throw new FileFormatException(filePath.getFileName().toString(), i + 1,
                                 "Priority must be an integer.");
                     }
                 }
-                String id = fields[0].trim();
+                String id = Identifiers.strip(fields[0]);
+                if (!Identifiers.valid(id)) {
+                    throw new FileFormatException(filePath.getFileName().toString(), i + 1, "Invalid character in identifier.");
+                }
                 if (ids.containsKey(id)) {
                     throw new FileFormatException(filePath.getFileName().toString(), i + 1,
                             "Duplicate identifier '" + id + "'.");

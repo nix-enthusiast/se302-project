@@ -59,7 +59,8 @@ public class RelaxationPolicy {
         if (failure == null || period == null || period.getStartDate() == null) return options;
         if (failure.status == SchedulingResult.Status.SUCCESS) return options;
         if (failure.failureKind == SchedulingResult.FailureKind.CANCELLED) return options;
-        if (failure.feasibility != null && failure.feasibility.insufficientRoomCapacity) return options;
+        if (failure.feasibility != null
+                && (failure.feasibility.invalidPeriod || failure.feasibility.insufficientRoomCapacity)) return options;
         if (data != null && hasOversizedCourse(data)) return options;
 
         List<TimeSlot> slots = SchedulerEngine.availableSlots(period);
@@ -146,6 +147,9 @@ public class RelaxationPolicy {
                 if (option.date == null || option.startTime == null) {
                     throw new IllegalArgumentException("A date and a start time are required to add a slot.");
                 }
+                if (!period.allowsStart(option.date, option.startTime)) {
+                    throw new IllegalArgumentException("The proposed start falls in an unavailable period.");
+                }
                 TimeSlot slot = new TimeSlot(option.date, nextIndex(period, option.date), option.startTime);
                 for (TimeSlot existing : period.getSlotsByDay().getOrDefault(option.date, List.of())) {
                     if (slot.overlapsWith(existing)) {
@@ -207,7 +211,7 @@ public class RelaxationPolicy {
                     break;
                 }
             }
-            if (overlaps || !allowed.test(date, start)) continue;
+            if (overlaps || !period.allowsStart(date, start) || !allowed.test(date, start)) continue;
 
             RelaxationOption o = new RelaxationOption();
             o.type = RelaxationOption.Type.ADD_SLOT;

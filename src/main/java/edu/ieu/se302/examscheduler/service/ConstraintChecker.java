@@ -8,6 +8,7 @@ import edu.ieu.se302.examscheduler.model.ExamPeriod;
 import edu.ieu.se302.examscheduler.model.Schedule;
 import edu.ieu.se302.examscheduler.model.Student;
 import edu.ieu.se302.examscheduler.model.TimeSlot;
+import edu.ieu.se302.examscheduler.util.Identifiers;
 import edu.ieu.se302.examscheduler.util.Messages;
 
 import java.time.LocalDate;
@@ -126,10 +127,12 @@ public class ConstraintChecker {
         ValidationReport report = new ValidationReport();
 
         for (Exam exam : schedule.getExams()) {
-            if (exam == null || exam.getCourse() == null || exam.getCourse().getEnrolledStudents().contains(null)
+            if (exam == null || exam.getCourse() == null || !Identifiers.valid(exam.getCourse().getCourseCode())
+                    || exam.getCourse().getEnrolledStudents().stream().anyMatch(ConstraintChecker::invalidStudent)
                     || exam.getAssignments().stream().anyMatch(a -> a == null || a.getClassroom() == null
-                    || a.getAssignedStudents().contains(null))) {
-                report.add(new Violation("FR8", "Incomplete exam, classroom or student.", schedule));
+                    || !Identifiers.valid(a.getClassroom().getRoomId())
+                    || a.getAssignedStudents().stream().anyMatch(ConstraintChecker::invalidStudent))) {
+                report.add(new Violation("FR8", "Incomplete exam or invalid course, classroom or student ID.", schedule));
                 return report;
             }
         }
@@ -142,6 +145,10 @@ public class ConstraintChecker {
         }
 
         return report;
+    }
+
+    private static boolean invalidStudent(Student student) {
+        return student == null || !Identifiers.valid(student.getStudentId());
     }
 
     // -------------------------------------------------------------------------
