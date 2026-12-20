@@ -29,7 +29,11 @@ public class ReferenceListParser {
                                 "Priority must be an integer.");
                     }
                 }
-                ids.add(fields[0].trim());
+                String id = fields[0].trim();
+                if (!ids.add(id)) {
+                    throw new FileFormatException(filePath.getFileName().toString(), i + 1,
+                            "Duplicate identifier '" + id + "'.");
+                }
             }
             if (ids.isEmpty()) throw new FileFormatException(filePath.getFileName().toString(), 0,
                     "No identifiers found.");
@@ -53,8 +57,14 @@ public class ReferenceListParser {
                 if (!headerSkipped) { headerSkipped = true; continue; }
                 String[] fields = line.split(";", -1);
                 if (fields.length == 2 && !fields[1].trim().isEmpty()) {
-                    try { priorities.put(fields[0].trim(), Integer.parseInt(fields[1].trim())); }
-                    catch (NumberFormatException ex) {
+                    try {
+                        String id = fields[0].trim();
+                        if (priorities.containsKey(id)) {
+                            throw new FileFormatException(filePath.getFileName().toString(), i + 1,
+                                    "Duplicate course code '" + id + "' in priority list.");
+                        }
+                        priorities.put(id, Integer.parseInt(fields[1].trim()));
+                    } catch (NumberFormatException ex) {
                         throw new FileFormatException(filePath.getFileName().toString(), i + 1,
                                 "Priority must be an integer.");
                     }
