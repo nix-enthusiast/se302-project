@@ -19,11 +19,15 @@ import edu.ieu.se302.examscheduler.persistence.ReferenceListParser;
 import edu.ieu.se302.examscheduler.persistence.FileFormatException;
 import edu.ieu.se302.examscheduler.persistence.ScheduleRepository;
 
+import edu.ieu.se302.examscheduler.model.Exam;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,10 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>These tests exercise the real production classes end-to-end:
  * {@link DataImporter} → {@link SchedulerEngine} → {@link ConstraintChecker}
- * → {@link ScheduleRepository}.  They are disabled until all teammates have
- * implemented their stubs.</p>
- *
- * <p>Enable by removing the {@code @Disabled} annotation after integration.</p>
+ * → {@link ScheduleRepository}.</p>
  *
  * <p>Owner: Deniz</p>
  */
@@ -156,6 +157,13 @@ class EndToEndTest {
                 dataFile("feasible", "enrollments.txt"),
                 null, null);
 
+        // Capture the state of previous data BEFORE the failed import attempt
+        int prevCourseCount    = previous.courses().size();
+        int prevRoomCount      = previous.classrooms().size();
+        int prevStudentCount   = previous.students().size();
+        Set<String> prevCodes  = new HashSet<>();
+        for (var c : previous.courses()) prevCodes.add(c.getCourseCode());
+
         FileFormatException thrown = assertThrows(FileFormatException.class,
                 () -> importer.importFiles(badReq, previous),
                 "A malformed classroom file must throw FileFormatException");
@@ -163,6 +171,14 @@ class EndToEndTest {
         // Error must carry the file name and a valid line number
         assertNotNull(thrown.getFileName(), "FileFormatException must carry the file name");
         assertTrue(thrown.getLineNumber() >= 1, "Line number must be >= 1");
+
+        // A20: previous ImportedData must be completely unchanged after a failed import
+        assertEquals(prevCourseCount,  previous.courses().size(),    "courses must be unchanged");
+        assertEquals(prevRoomCount,    previous.classrooms().size(),  "classrooms must be unchanged");
+        assertEquals(prevStudentCount, previous.students().size(),    "students must be unchanged");
+        Set<String> afterCodes = new HashSet<>();
+        for (var c : previous.courses()) afterCodes.add(c.getCourseCode());
+        assertEquals(prevCodes, afterCodes, "course codes must be unchanged");
     }
 
     // -------------------------------------------------------------------------
@@ -196,5 +212,32 @@ class EndToEndTest {
         assertNotNull(loaded, "loadSchedule must return a non-null schedule");
         assertEquals(original.getExams().size(), loaded.getExams().size(),
                 "Loaded schedule should contain the same number of exams as the original");
+
+        // A20: every exam must have the same slot, rooms, and seated students after reload
+        for (Exam origExam : original.getExams()) {
+            String code = origExam.getCourse().getCourseCode();
+            Exam loadedExam = loaded.getExamsByCourse(code);
+            assertNotNull(loadedExam, "Course " + code + " missing after reload");
+            assertEquals(origExam.getTimeSlot().getDate(),
+                    loadedExam.getTimeSlot().getDate(),
+                    "Slot date mismatch for " + code);
+            assertEquals(origExam.getTimeSlot().getStartTime(),
+                    loadedExam.getTimeSlot().getStartTime(),
+                    "Slot time mismatch for " + code);
+            // Same classrooms
+            Set<String> origRooms = new HashSet<>();
+            for (var a : origExam.getAssignments()) origRooms.add(a.getClassroom().getRoomId());
+            Set<String> loadedRooms = new HashSet<>();
+            for (var a : loadedExam.getAssignments()) loadedRooms.add(a.getClassroom().getRoomId());
+            assertEquals(origRooms, loadedRooms, "Room set mismatch for " + code);
+            // Same seated students (by ID)
+            Set<String> origStudents = new HashSet<>();
+            for (var a : origExam.getAssignments())
+                for (var s : a.getAssignedStudents()) origStudents.add(s.getStudentId());
+            Set<String> loadedStudents = new HashSet<>();
+            for (var a : loadedExam.getAssignments())
+                for (var s : a.getAssignedStudents()) loadedStudents.add(s.getStudentId());
+            assertEquals(origStudents, loadedStudents, "Student set mismatch for " + code);
+        }
     }
 }

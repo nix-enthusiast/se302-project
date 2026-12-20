@@ -19,6 +19,7 @@
             <li><button type="button" class="nav-link" data-target="sec-schedule">Creating a schedule</button></li>
             <li><button type="button" class="nav-link" data-target="sec-views">Timetable views</button></li>
             <li><button type="button" class="nav-link" data-target="sec-save">Saving and exporting</button></li>
+            <li><button type="button" class="nav-link" data-target="sec-open">Opening a saved timetable</button></li>
             <li><button type="button" class="nav-link" data-target="sec-troubleshooting">Troubleshooting</button></li>
         </ul>
         <div class="sidebar-footer">
@@ -267,7 +268,46 @@ CENG201</pre>
             </ul>
         </section>
 
-        <!-- SECTION 5: TROUBLESHOOTING -->
+        <!-- SECTION 5: OPENING A SAVED TIMETABLE -->
+        <section id="sec-open" class="section">
+            <h1>Opening a saved timetable</h1>
+            <p>
+                Select <em>File &rarr; Open Timetable</em> to load a previously saved <code>.json</code> file. AESS
+                performs an independent re-validation pass against the current imported data as soon as the file is
+                loaded.
+            </p>
+
+            <h2>Re-validation after open</h2>
+            <p>
+                Every opened timetable is re-checked against every hard constraint (FR8 and FR9). If the file is
+                valid and consistent with the current imported data, it replaces the active timetable and all four
+                views become available immediately.
+            </p>
+            <p>
+                If the opened file does <strong>not</strong> match the current imported data (for example, it was
+                generated from a different enrollment file, or a classroom was removed since the file was saved), a
+                read-only preview dialog is shown. The dialog:
+            </p>
+            <ul>
+                <li>Displays all constraint violations found during re-validation.</li>
+                <li>Does <strong>not</strong> replace the currently active valid timetable.</li>
+                <li>Does <strong>not</strong> enable Save or Export CSV.</li>
+            </ul>
+            <p>
+                To use an older timetable file after changing the imported data, re-import the original data files
+                first, then open the timetable file again.
+            </p>
+
+            <div class="callout callout-warn">
+                <strong>Optimization goals — not available in version 1.0.0:</strong> The optimization goal
+                options (Balanced spread, Fewest days, Fewest rooms, Least unused seats, Priority order) are
+                <strong>disabled</strong> in this release and will have no effect. The UI shows a notice
+                &ldquo;Optimization goals are unavailable in this build.&rdquo; This feature is planned for a
+                future release.
+            </div>
+        </section>
+
+        <!-- SECTION 6: TROUBLESHOOTING -->
         <section id="sec-troubleshooting" class="section">
             <h1>Troubleshooting</h1>
 

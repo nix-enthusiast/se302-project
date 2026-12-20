@@ -293,4 +293,66 @@ public final class Messages {
                 "OFR1: Rooms assigned to exam '%s' are not all in the same building block and floor.",
                 courseCode);
     }
+
+    // -------------------------------------------------------------------------
+    // A01 — additional FR8 violation messages
+    // -------------------------------------------------------------------------
+
+    public static String fr8NullSlot(String courseCode) {
+        return String.format("FR8: Exam for course '%s' has no assigned time slot (null).", courseCode);
+    }
+
+    public static String fr8SlotOutsidePeriod(String courseCode, String date) {
+        return String.format(
+                "FR8: Exam for course '%s' is placed on %s which is outside the exam period.", courseCode, date);
+    }
+
+    public static String fr8SlotNotInPeriod(String courseCode, String slotDesc) {
+        return String.format(
+                "FR8: Exam for course '%s' uses slot '%s' which is not a configured slot of the exam period.",
+                courseCode, slotDesc);
+    }
+
+    public static String fr8CourseNotInData(String courseCode) {
+        return String.format(
+                "FR8: Exam references course '%s' which is not present in the imported data.", courseCode);
+    }
+
+    public static String fr8ClassroomNotInData(String roomId, String courseCode) {
+        return String.format(
+                "FR8: Exam for course '%s' is assigned to room '%s' which is not in the imported data.",
+                courseCode, roomId);
+    }
+
+    public static String fr8StudentSeatedButNotEnrolled(String studentId, String courseCode) {
+        return String.format(
+                "FR8: Student '%s' is seated in exam '%s' but is not enrolled in that course.", studentId, courseCode);
+    }
+
+    public static String fr8RoomUsedByOverlappingExams(String roomId, String date,
+                                                        String time1, String time2) {
+        return String.format(
+                "FR8: Room '%s' is used by two overlapping exams on %s: %s and %s.",
+                roomId, date, time1, time2);
+    }
+
+    public static String fr9OverlappingIntervals(String studentId, String date,
+                                                  String time1, String time2) {
+        return String.format(
+                "FR9: Student '%s' has overlapping exams on %s: %s and %s overlap within 120 minutes.",
+                studentId, date, time1, time2);
+    }
+
+    // -------------------------------------------------------------------------
+    // A02 — overlapping slots in period
+    // -------------------------------------------------------------------------
+
+    public static String overlappingSlotsInPeriod(java.time.LocalDate date,
+                                                   java.time.LocalTime t1,
+                                                   java.time.LocalTime t2) {
+        return String.format(
+                "The exam period has overlapping slots on %s: %s and %s both overlap with 120-minute exams. "
+                + "Slots on the same day must be at least 120 minutes apart.",
+                date, t1, t2);
+    }
 }

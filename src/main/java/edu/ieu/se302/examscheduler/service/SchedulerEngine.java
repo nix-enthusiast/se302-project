@@ -145,6 +145,18 @@ public class SchedulerEngine {
         fillDefaultSlotsIfEmpty(period);
 
         List<TimeSlot> slots = availableSlots(period);
+
+        // A02: reject a period whose slots overlap on the same day
+        List<String> overlapErrors = detectOverlappingSlots(slots);
+        if (!overlapErrors.isEmpty()) {
+            FeasibilityReport overlapReport = new FeasibilityReport();
+            overlapReport.findings = new ArrayList<>(overlapErrors);
+            overlapReport.provenInfeasible = true;
+            return failure(SchedulingResult.FailureKind.PROVEN_INFEASIBLE,
+                    new ArrayList<>(data.courses() == null ? List.of() : data.courses()),
+                    overlapErrors, overlapReport);
+        }
+
         ConflictGraph graph = graphBuilder.build(data.courses());
         PreCheck pre = runPreCheck(data, period, opts, graph, slots);
         if (pre.report.provenInfeasible) {
@@ -373,6 +385,30 @@ public class SchedulerEngine {
             }
         }
         return count;
+    }
+
+    /**
+     * A02: Returns a non-empty list of error messages if any two available slots
+     * on the same date have overlapping 120-minute intervals. An empty list means
+     * no overlaps were found.
+     */
+    static List<String> detectOverlappingSlots(List<TimeSlot> slots) {
+        List<String> errors = new ArrayList<>();
+        Map<LocalDate, List<TimeSlot>> byDate = slotsByDate(slots);
+        for (Map.Entry<LocalDate, List<TimeSlot>> entry : byDate.entrySet()) {
+            List<TimeSlot> daySlots = entry.getValue();
+            for (int i = 0; i < daySlots.size(); i++) {
+                for (int j = i + 1; j < daySlots.size(); j++) {
+                    if (daySlots.get(i).overlapsWith(daySlots.get(j))) {
+                        errors.add(edu.ieu.se302.examscheduler.util.Messages.overlappingSlotsInPeriod(
+                                entry.getKey(),
+                                daySlots.get(i).getStartTime(),
+                                daySlots.get(j).getStartTime()));
+                    }
+                }
+            }
+        }
+        return errors;
     }
 
     /** Available slots grouped by date, each list chronological. */
@@ -613,6 +649,8 @@ public class SchedulerEngine {
         int[] bestAssignment;
         int bestPlaced = -1;
         final List<Schedule> found = new ArrayList<>();
+        // A06: set to true if RoomAssigner hit its node cap (not a proven impossibility)
+        boolean roomAssignmentLimited = false;
 
         Search(ImportedData data, ExamPeriod period, SchedulingOptions opts, ConflictGraph graph,
                List<TimeSlot> slots, BooleanSupplier cancelled, boolean collectAlternatives, int maxAlternatives) {
@@ -739,6 +777,8 @@ public class SchedulerEngine {
             nodes++;
             if (nodes > maxNodes || System.nanoTime() - startNanos > budgetNanos) return Outcome.LIMIT;
             if (cancelled.getAsBoolean()) return Outcome.CANCELLED;
+            // A06: if a room assignment was capped (not proven impossible), report as limit
+            if (roomAssignmentLimited) return Outcome.LIMIT;
             if (placed > bestPlaced) {
                 bestPlaced = placed;
                 bestAssignment = slotOfCourse.clone();
@@ -842,8 +882,15 @@ public class SchedulerEngine {
             if (cached != null) return cached;
             List<Course> cs = new ArrayList<>();
             for (int k : sorted) cs.add(courses.get(k));
+            // A06: track whether the fallback was capped (not proven impossible)
+            boolean[] limitHit = {false};
             Optional<SlotAllocation> result = roomAssigner.assignSlot(cs, data.classrooms(),
-                    opts.isSameBlockAndFloor(), roomPreference);
+                    opts.isSameBlockAndFloor(), roomPreference, limitHit);
+            if (limitHit[0]) {
+                // Capped attempt: do not cache as "impossible"; signal limit to search()
+                roomAssignmentLimited = true;
+                return Optional.empty();
+            }
             if (roomCache.size() >= ROOM_CACHE_LIMIT) roomCache.clear();
             roomCache.put(key, result);
             return result;

@@ -47,11 +47,29 @@ public class EnrollmentFileParser {
                     throw error(filePath, studentLineNumber, "Course " + courseCode + " has no enrolled students.");
                 }
                 if (!content.isEmpty()) {
+                    // A04: reject stray brackets inside the content
+                    if (content.contains("[") || content.contains("]")) {
+                        throw error(filePath, studentLineNumber,
+                                "Student ID list contains a stray bracket character '[' or ']'.");
+                    }
                     String[] tokens = content.split(",", -1);
                     for (String token : tokens) {
                         String studentId = token.trim();
-                        if ((studentId.startsWith("'") && studentId.endsWith("'"))
-                                || (studentId.startsWith("\"") && studentId.endsWith("\""))) {
+                        // A04: detect and reject lone or unmatched quote characters
+                        boolean startsQuote = studentId.startsWith("'") || studentId.startsWith("\"");
+                        boolean endsQuote   = studentId.endsWith("'")   || studentId.endsWith("\"");
+                        if (startsQuote || endsQuote) {
+                            if (studentId.length() < 2) {
+                                // A04: lone quote (e.g. a single ' or ")
+                                throw error(filePath, studentLineNumber,
+                                        "Student ID list contains a lone quote character: '" + studentId + "'.");
+                            }
+                            char q = studentId.charAt(0);
+                            if (!startsQuote || !endsQuote || studentId.charAt(0) != studentId.charAt(studentId.length() - 1)) {
+                                // A04: unmatched quote (starts but does not end with same quote, or vice versa)
+                                throw error(filePath, studentLineNumber,
+                                        "Unmatched quote in student ID token: '" + token.trim() + "'.");
+                            }
                             studentId = studentId.substring(1, studentId.length() - 1).trim();
                         }
                         if (studentId.isEmpty()) throw error(filePath, studentLineNumber, "Student ID cannot be empty.");
