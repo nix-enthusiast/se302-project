@@ -377,7 +377,16 @@ public class MainController {
     }
 
     void importFiles(ImportRequest request) throws FileFormatException {
-        ImportedData candidate = importer.importFiles(request, data);
+        ImportedData previous = data;
+        ImportedData candidate;
+        try {
+            var owner = status.getScene() == null ? null : status.getScene().getWindow();
+            candidate = FxWork.run(owner, "Reading input files…",
+                    () -> importer.importFiles(request, previous));
+        } catch (java.util.concurrent.CompletionException failure) {
+            if (failure.getCause() instanceof FileFormatException format) throw format;
+            throw failure;
+        }
         // The current parser can return an empty list for a blank enrollment file.
         if (candidate.courses().isEmpty()) {
             throw new FileFormatException(candidate.enrollmentFile().getFileName().toString(), 0,
@@ -407,13 +416,14 @@ public class MainController {
 
     void acceptPeriod(ExamPeriod candidate, Availability draft, boolean retry) {
         if (retry && (!canAdjust || active != null)) return;
+        candidate.setRestrictions(draft.restrictions());
         availability = draft;
         updatePeriod(candidate);
         if (retry) generateTimetable();
     }
 
     void applyPeriod(ExamPeriod candidate) {
-        acceptPeriod(candidate, new Availability(), false);
+        acceptPeriod(candidate, Availability.from(candidate), false);
     }
 
     private void updatePeriod(ExamPeriod candidate) {
@@ -721,17 +731,23 @@ public class MainController {
             return;
         }
         if (destination == null || validatedSchedule != current || active != null) return;
+        SchedulingInputs snapshot = inputs();
         try {
-            inputs().validate(current, checker);
-            if (format == TimetableFile.CSV) current = inputs().forCsv(current, checker);
-        } catch (RuntimeException ex) {
-            invalidateResults();
-            feedback(text("rejected"), errorDetail(ex));
-            return;
-        }
-        try {
-            if (format == TimetableFile.CSV) repository.exportToCsv(current, destination);
-            else repository.saveSchedule(current, destination);
+            RuntimeException invalid = FxWork.run(status.getScene().getWindow(), "Validating and writing timetable…", () -> {
+                try {
+                    snapshot.validate(current, checker);
+                } catch (RuntimeException failure) {
+                    return failure;
+                }
+                if (format == TimetableFile.CSV) repository.exportToCsv(current, destination);
+                else repository.saveSchedule(current, destination);
+                return null;
+            });
+            if (invalid != null) {
+                invalidateResults();
+                feedback(text("rejected"), errorDetail(invalid));
+                return;
+            }
             status.setText(text("written", destination));
         } catch (RuntimeException ex) {
             status.setText(text("write.error", destination, errorDetail(ex)));

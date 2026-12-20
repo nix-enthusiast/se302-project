@@ -67,7 +67,7 @@ powershell -ExecutionPolicy Bypass -File installer\create-source-zip.ps1
 
 ## Implementation Status
 
-| Area | Status on `main` |
+| Area | Status in this checkout |
 |---|---|
 | `model`, `persistence`, `DataImporter` | Implemented |
 | `SchedulerEngine`, `RoomAssigner`, `ConflictGraphBuilder`, `RelaxationPolicy` | Implemented |
@@ -77,6 +77,23 @@ powershell -ExecutionPolicy Bypass -File installer\create-source-zip.ps1
 | Optional `ScheduleOptimizer` goals (OFR2) | Stubs (optional scope) |
 
 ---
+
+## Verification and operating limits
+
+Run `mvn clean verify` with JDK 21 and a graphical Windows session. The JavaFX tests open windows.
+Use [the requirements matrix](docs/requirements-checklist.md) and [clean-machine procedure](docs/dep-checklist.md)
+for acceptance. The Windows packaging scripts are the supported delivery path. Linux Nix dependency hashes are placeholders.
+
+`MainController` publishes validated results to the four observing timetable views. `SchedulingInputs`
+checks imported identities and period settings. `FxWork` runs file operations and filtering on workers while
+the active dialog prevents competing edits. Generation and reopening use cancellable JavaFX tasks.
+`TimetableFile` handles destinations. Save and CSV export use a temporary file beside the selected output
+and require atomic replacement. Reserved log and preference paths do not imply automatic logging or autosaving.
+
+Use a header in room and reference files. A partial import rereads retained paths.
+OFR1 derives location from letters followed by at least two digits, using the first digit for the floor.
+OFR2 stays disabled. Comparison enumerates course-to-slot placements up to the requested limit.
+A cutoff leaves feasibility or coverage open. New JSON files store interval rules alongside slot flags.
 
 ## Working Rules
 

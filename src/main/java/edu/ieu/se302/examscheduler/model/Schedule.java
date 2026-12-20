@@ -9,7 +9,7 @@ public class Schedule {
     private final ExamPeriod examPeriod;
     private List<Exam> exams;
     // set only by ConstraintChecker (ASM 08)
-    private boolean valid;
+    private List<Object> validatedState;
 
     public Schedule(ExamPeriod examPeriod) {
         this.examPeriod = examPeriod;
@@ -24,12 +24,59 @@ public class Schedule {
     }
 
     public boolean isValid() {
-        return valid;
+        if (validatedState != null && !validatedState.equals(state())) validatedState = null;
+        return validatedState != null;
     }
 
     // called only by ConstraintChecker (ASM 08)
     public void setValid(boolean v) {
-        this.valid = v;
+        validatedState = v ? state() : null;
+    }
+
+    // All public model lists remain editable. Compare values, including nested edits, without hash collisions.
+    private List<Object> state() {
+        List<Object> values = new ArrayList<>();
+        if (examPeriod != null) {
+            values.add(examPeriod.getStartDate());
+            values.add(examPeriod.getNumberOfDays());
+            values.add(examPeriod.getRestrictions());
+            examPeriod.getSlotsByDay().forEach((date, slots) -> {
+                values.add(date);
+                if (slots == null) values.add(null);
+                else slots.forEach(slot -> addSlot(values, slot));
+            });
+            values.add(examPeriod.getUnavailableSlots().size());
+            examPeriod.getUnavailableSlots().forEach(slot -> addSlot(values, slot));
+        }
+        values.add(exams.size());
+        for (Exam exam : exams) {
+            if (exam == null || exam.getCourse() == null) return List.of();
+            values.add(exam.getCourse().getCourseCode());
+            values.add(new ArrayList<>(exam.getCourse().getEnrolledStudents()));
+            addSlot(values, exam.getTimeSlot());
+            values.add(exam.getAssignments().size());
+            for (ExamAssignment assignment : exam.getAssignments()) {
+                if (assignment == null || assignment.getClassroom() == null) return List.of();
+                Classroom room = assignment.getClassroom();
+                values.add(room.getRoomId());
+                values.add(room.getCapacity());
+                values.add(room.getBuildingBlock());
+                values.add(room.getFloor());
+                values.add(new ArrayList<>(assignment.getAssignedStudents()));
+            }
+        }
+        return values;
+    }
+
+    private static void addSlot(List<Object> values, TimeSlot slot) {
+        if (slot == null) {
+            values.add(null);
+            return;
+        }
+        values.add(slot.getDate());
+        values.add(slot.getSlotIndex());
+        values.add(slot.getStartTime());
+        values.add(slot.isAvailable());
     }
 
     public List<Exam> getExamsByClassroom(String roomId) {

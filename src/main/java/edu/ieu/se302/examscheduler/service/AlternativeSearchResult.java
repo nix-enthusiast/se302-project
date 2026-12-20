@@ -20,4 +20,5 @@ public class AlternativeSearchResult {
      * alternatives exist beyond this list).
      */
     public boolean exhaustive;
+    public List<String> inputErrors = List.of();
 }

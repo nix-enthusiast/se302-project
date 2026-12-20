@@ -100,8 +100,9 @@ public class ComparisonController {
     @FXML private void filter() {
         try {
             TimeRange interval = TimeRange.parse(date.getValue(), from.getText(), until.getText());
-            free = engine.filterByFreeInterval(all.stream().map(Choice::schedule).toList(),
-                    interval.from(), interval.until());
+            List<Schedule> schedules = all.stream().map(Choice::schedule).toList();
+            free = FxWork.run(choices.getScene().getWindow(), "Checking alternatives…",
+                    () -> engine.filterByFreeInterval(schedules, interval.from(), interval.until()));
             freeColumn.setVisible(true);
             int selected = mode.getSelectionModel().getSelectedIndex();
             show(selected == 2 ? all : all.stream().filter(c -> free.contains(c.schedule()) == (selected == 0)).toList());

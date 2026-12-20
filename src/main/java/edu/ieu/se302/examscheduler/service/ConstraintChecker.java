@@ -8,6 +8,7 @@ import edu.ieu.se302.examscheduler.model.ExamPeriod;
 import edu.ieu.se302.examscheduler.model.Schedule;
 import edu.ieu.se302.examscheduler.model.Student;
 import edu.ieu.se302.examscheduler.model.TimeSlot;
+import edu.ieu.se302.examscheduler.util.Identifiers;
 import edu.ieu.se302.examscheduler.util.Messages;
 
 import java.time.LocalDate;
@@ -67,12 +68,12 @@ public class ConstraintChecker {
                             PartialTimetable state,
                             ConflictGraph graph) {
         // Rule: slot must be available (FR8)
-        if (slot == null || !slot.isAvailable()) return false;
+        if (course == null || slot == null || !slot.isAvailable()
+                || slot.getDate() == null || slot.getStartTime() == null) return false;
 
         List<Student> students = course.getEnrolledStudents();
         if (students == null || students.isEmpty()) return false;
 
-        // Defensive null handling — PartialTimetable is a stub and may have null fields
         Map<TimeSlot, List<Course>> coursesIn =
                 state != null && state.coursesIn != null ? state.coursesIn : Map.of();
         Map<Course, TimeSlot> slotOf =
@@ -92,7 +93,7 @@ public class ConstraintChecker {
                 Course placedCourse = entry.getKey();
                 TimeSlot placedSlot = entry.getValue();
                 if (!placedCourse.getEnrolledStudents().contains(student)) continue;
-                if (slot.isConsecutiveTo(placedSlot) || placedSlot.isConsecutiveTo(slot)) {
+                if (slot.overlapsWith(placedSlot) || slot.isConsecutiveTo(placedSlot) || placedSlot.isConsecutiveTo(slot)) {
                     return false;
                 }
             }
@@ -125,6 +126,16 @@ public class ConstraintChecker {
 
         ValidationReport report = new ValidationReport();
 
+        for (Exam exam : schedule.getExams()) {
+            if (exam == null || exam.getCourse() == null || !Identifiers.valid(exam.getCourse().getCourseCode())
+                    || exam.getCourse().getEnrolledStudents().stream().anyMatch(ConstraintChecker::invalidStudent)
+                    || exam.getAssignments().stream().anyMatch(a -> a == null || a.getClassroom() == null
+                    || !Identifiers.valid(a.getClassroom().getRoomId())
+                    || a.getAssignedStudents().stream().anyMatch(ConstraintChecker::invalidStudent))) {
+                report.add(new Violation("FR8", "Incomplete exam or invalid course, classroom or student ID.", schedule));
+                return report;
+            }
+        }
         checkFR8CourseScheduling(schedule, data, report);
         checkFR8SlotValidity(schedule, report);
         checkFR8RoomRules(schedule, data, report);
@@ -134,6 +145,10 @@ public class ConstraintChecker {
         }
 
         return report;
+    }
+
+    private static boolean invalidStudent(Student student) {
+        return student == null || !Identifiers.valid(student.getStudentId());
     }
 
     // -------------------------------------------------------------------------
@@ -199,27 +214,22 @@ public class ConstraintChecker {
      */
     private void checkFR8SlotValidity(Schedule schedule, ValidationReport report) {
         ExamPeriod period = schedule.getExamPeriod();
-        LocalDate periodStart = period != null ? period.getStartDate() : null;
-        int numDays = period != null ? period.getNumberOfDays() : 0;
+        List<String> errors = SchedulerEngine.periodErrors(period, () -> false);
+        for (String error : errors) report.add(new Violation("FR8", error, schedule));
+        if (!errors.isEmpty()) return;
 
-        // Build a key-based lookup of every slot configured in the period (by value).
         Set<String> configuredKeys = new HashSet<>();
-        if (period != null) {
-            for (List<TimeSlot> daySlots : period.getSlotsByDay().values()) {
-                for (TimeSlot s : daySlots) {
-                    if (s != null && s.getDate() != null && s.getStartTime() != null) {
-                        configuredKeys.add(slotKey(s));
-                    }
-                }
-            }
-        }
+        for (TimeSlot configured : period.getAllAvailableSlots()) configuredKeys.add(slotKey(configured));
+        for (TimeSlot blocked : period.getUnavailableSlots()) configuredKeys.remove(slotKey(blocked));
+        LocalDate periodStart = period.getStartDate();
+        int numDays = period.getNumberOfDays();
 
         for (Exam exam : schedule.getExams()) {
             String courseCode = exam.getCourse() != null ? exam.getCourse().getCourseCode() : "<null>";
             TimeSlot slot = exam.getTimeSlot();
 
             // A01: null slot
-            if (slot == null) {
+            if (slot == null || slot.getDate() == null || slot.getStartTime() == null) {
                 report.add(new Violation("FR8", Messages.fr8NullSlot(courseCode), exam));
                 continue;
             }
@@ -231,17 +241,13 @@ public class ConstraintChecker {
             }
 
             // A01: date outside the period
-            if (periodStart != null && slot.getDate() != null) {
-                LocalDate periodEnd = periodStart.plusDays(numDays);
-                if (slot.getDate().isBefore(periodStart) || !slot.getDate().isBefore(periodEnd)) {
-                    report.add(new Violation("FR8",
-                            Messages.fr8SlotOutsidePeriod(courseCode, slot.getDate().toString()), slot));
-                } else if (slot.getStartTime() != null && !configuredKeys.contains(slotKey(slot))) {
-                    // A01: slot not among the period's configured slots
-                    report.add(new Violation("FR8",
-                            Messages.fr8SlotNotInPeriod(courseCode,
-                                    slot.getDate() + " " + slot.getStartTime()), slot));
-                }
+            long offset = slot.getDate().toEpochDay() - periodStart.toEpochDay();
+            if (offset < 0 || offset >= numDays) {
+                report.add(new Violation("FR8",
+                        Messages.fr8SlotOutsidePeriod(courseCode, slot.getDate().toString()), slot));
+            } else if (!configuredKeys.contains(slotKey(slot))) {
+                report.add(new Violation("FR8", Messages.fr8SlotNotInPeriod(courseCode,
+                        slot.getDate() + " " + slot.getStartTime()), slot));
             }
         }
     }
@@ -259,6 +265,8 @@ public class ConstraintChecker {
                                     ImportedData data,
                                     ValidationReport report) {
         // Build a lookup from roomId → imported Classroom (A01: use imported capacity)
+        Map<String, Course> importedCourses = new HashMap<>();
+        for (Course course : data.courses()) importedCourses.put(course.getCourseCode(), course);
         Map<String, Classroom> importedRooms = new HashMap<>();
         for (Classroom r : data.classrooms()) {
             if (r.getRoomId() != null) importedRooms.put(r.getRoomId(), r);
@@ -272,14 +280,16 @@ public class ConstraintChecker {
             String courseCode = exam.getCourse() != null ? exam.getCourse().getCourseCode() : "<null>";
 
             // Enrolled students set (for roster reverse check, A01)
+            Course original = importedCourses.get(courseCode);
+            if (original == null) continue; // Reported by the course membership check.
             Set<String> enrolledIds = new HashSet<>();
-            if (exam.getCourse() != null) {
-                for (Student s : exam.getCourse().getEnrolledStudents()) {
-                    enrolledIds.add(s.getStudentId());
-                }
+            for (Student student : original.getEnrolledStudents()) enrolledIds.add(student.getStudentId());
+            List<Student> roster = exam.getCourse().getEnrolledStudents();
+            if (roster.size() != enrolledIds.size()
+                    || !new HashSet<>(roster).equals(new HashSet<>(original.getEnrolledStudents()))) {
+                report.add(new Violation("FR8", "Enrollment differs from the import for " + courseCode, exam));
             }
 
-            // Per-assignment checks
             Map<String, Integer> studentRoomCount = new HashMap<>();
             for (ExamAssignment assignment : exam.getAssignments()) {
                 Classroom room = assignment.getClassroom();
@@ -287,6 +297,11 @@ public class ConstraintChecker {
 
                 // A01: classroom must be in ImportedData
                 Classroom imported = importedRooms.get(room.getRoomId());
+                if (imported != null && (room.getCapacity() != imported.getCapacity()
+                        || room.getFloor() != imported.getFloor()
+                        || !java.util.Objects.equals(room.getBuildingBlock(), imported.getBuildingBlock()))) {
+                    report.add(new Violation("FR8", "Classroom details differ for " + room.getRoomId(), room));
+                }
                 if (imported == null) {
                     report.add(new Violation("FR8",
                             Messages.fr8ClassroomNotInData(room.getRoomId(), courseCode),
@@ -295,6 +310,9 @@ public class ConstraintChecker {
 
                 // A01: use the imported classroom's capacity (not the assignment's object)
                 int capacity = imported != null ? imported.getCapacity() : room.getCapacity();
+                if (assigned == 0 || capacity <= 0) {
+                    report.add(new Violation("FR8", "Empty or invalid classroom assignment.", assignment));
+                }
                 if (assigned > capacity) {
                     report.add(new Violation("FR8",
                             Messages.fr8CapacityExceeded(courseCode, room.getRoomId(), assigned, capacity),
@@ -321,15 +339,13 @@ public class ConstraintChecker {
             }
 
             // A01: every enrolled student placed in exactly one room
-            if (exam.getCourse() != null) {
-                for (Student enrolled : exam.getCourse().getEnrolledStudents()) {
-                    int count = studentRoomCount.getOrDefault(enrolled.getStudentId(), 0);
-                    if (count != 1) {
-                        report.add(new Violation("FR8",
-                                Messages.fr8StudentNotInExactlyOneRoom(
-                                        enrolled.getStudentId(), courseCode),
-                                enrolled));
-                    }
+            for (Student enrolled : original.getEnrolledStudents()) {
+                int count = studentRoomCount.getOrDefault(enrolled.getStudentId(), 0);
+                if (count != 1) {
+                    report.add(new Violation("FR8",
+                            Messages.fr8StudentNotInExactlyOneRoom(
+                                    enrolled.getStudentId(), courseCode),
+                            enrolled));
                 }
             }
         }

@@ -115,6 +115,10 @@ public class ConflictGraph {
      * a valid clique, but not necessarily the largest one in the graph.</p>
      */
     public List<Course> greedyClique() {
+        return greedyClique(() -> false);
+    }
+
+    List<Course> greedyClique(java.util.function.BooleanSupplier stopped) {
         Comparator<Course> byDegreeThenCode = Comparator.comparingInt(this::degree).reversed()
                 .thenComparing(Course::getCourseCode, Comparator.nullsLast(Comparator.naturalOrder()));
         List<Course> ordered = new ArrayList<>(adjacency.keySet());
@@ -130,6 +134,7 @@ public class ConflictGraph {
             List<Course> candidates = new ArrayList<>(adjacency.get(start).keySet());
             candidates.sort(byDegreeThenCode);
             for (Course v : candidates) {
+                if (stopped.getAsBoolean()) return best;
                 boolean adjacentToAll = true;
                 for (Course member : clique) {
                     if (!areInConflict(v, member)) {

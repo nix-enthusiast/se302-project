@@ -59,7 +59,8 @@ public class RelaxationPolicy {
         if (failure == null || period == null || period.getStartDate() == null) return options;
         if (failure.status == SchedulingResult.Status.SUCCESS) return options;
         if (failure.failureKind == SchedulingResult.FailureKind.CANCELLED) return options;
-        if (failure.feasibility != null && failure.feasibility.insufficientRoomCapacity) return options;
+        if (failure.feasibility != null
+                && (failure.feasibility.invalidPeriod || failure.feasibility.insufficientRoomCapacity)) return options;
         if (data != null && hasOversizedCourse(data)) return options;
 
         List<TimeSlot> slots = SchedulerEngine.availableSlots(period);
@@ -97,13 +98,15 @@ public class RelaxationPolicy {
             }
         }
 
-        RelaxationOption addDays = new RelaxationOption();
-        addDays.type = RelaxationOption.Type.ADD_DAY;
-        addDays.date = lastDay.plusDays(1);
-        addDays.count = days;
-        addDays.description = "Add " + days + (days == 1 ? " day" : " days")
-                + " to the end of the exam period (new days copy the slots of the last day). " + why;
-        options.add(addDays);
+        if (lastDay.toEpochDay() + days <= LocalDate.MAX.toEpochDay()) {
+            RelaxationOption addDays = new RelaxationOption();
+            addDays.type = RelaxationOption.Type.ADD_DAY;
+            addDays.date = lastDay.plusDays(1);
+            addDays.count = days;
+            addDays.description = "Add " + days + (days == 1 ? " day" : " days")
+                    + " to the end of the exam period (new days copy the slots of the last day). " + why;
+            options.add(addDays);
+        }
 
         RelaxationOption addSlot = suggestSlot(period);
         if (addSlot != null) options.add(addSlot);
@@ -130,6 +133,9 @@ public class RelaxationPolicy {
         switch (option.type) {
             case ADD_DAY -> {
                 int count = Math.max(1, option.count);
+                if (period.getStartDate().toEpochDay() + period.getNumberOfDays() - 1 + count > LocalDate.MAX.toEpochDay()) {
+                    throw new IllegalArgumentException("The additional days exceed the calendar range.");
+                }
                 for (int k = 0; k < count; k++) {
                     period.addDay();
                     LocalDate added = period.getStartDate().plusDays(period.getNumberOfDays() - 1);
@@ -140,6 +146,9 @@ public class RelaxationPolicy {
             case ADD_SLOT -> {
                 if (option.date == null || option.startTime == null) {
                     throw new IllegalArgumentException("A date and a start time are required to add a slot.");
+                }
+                if (!period.allowsStart(option.date, option.startTime)) {
+                    throw new IllegalArgumentException("The proposed start falls in an unavailable period.");
                 }
                 TimeSlot slot = new TimeSlot(option.date, nextIndex(period, option.date), option.startTime);
                 for (TimeSlot existing : period.getSlotsByDay().getOrDefault(option.date, List.of())) {
@@ -185,6 +194,10 @@ public class RelaxationPolicy {
             for (TimeSlot t : configured) {
                 if (t.getStartTime() == null) continue;
                 LocalTime end = t.getStartTime().plusMinutes(t.getDurationMinutes());
+                if (end.isBefore(t.getStartTime())) {
+                    start = LocalTime.MAX;
+                    break;
+                }
                 if (end.isAfter(start)) start = end;
             }
             LocalTime end = start.plusMinutes(TimeSlot.DURATION_MINUTES);
@@ -198,7 +211,7 @@ public class RelaxationPolicy {
                     break;
                 }
             }
-            if (overlaps || !allowed.test(date, start)) continue;
+            if (overlaps || !period.allowsStart(date, start) || !allowed.test(date, start)) continue;
 
             RelaxationOption o = new RelaxationOption();
             o.type = RelaxationOption.Type.ADD_SLOT;

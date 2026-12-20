@@ -197,6 +197,8 @@ class GenerationWorkflowTest {
             runSearch();
             destination = temp.resolve(id);
             candidate.getExams().clear();
+            assertFalse(candidate.isValid());
+            candidate.setValid(true); // Simulate a stale flag from a caller bypassing validation.
             assertTrue(candidate.isValid());
             click(id);
             assertFalse(Files.exists(destination));
@@ -551,5 +553,68 @@ class GenerationWorkflowTest {
         var availability = new Availability();
         availability.blockDay(DATE);
         assertEquals(DATE.plusDays(1), policy.suggestSlot(draft, availability::allows).date);
+    }
+
+    @Test
+    void modalFileWorkKeepsProcessingEventsOnTheApplicationThread() throws Exception {
+        fx(() -> {
+            CountDownLatch event = new CountDownLatch(1);
+            assertTrue(FxWork.run(stage, "Checking responsiveness", () -> {
+                assertFalse(Platform.isFxApplicationThread());
+                Platform.runLater(event::countDown);
+                return event.await(3, TimeUnit.SECONDS);
+            }));
+            return null;
+        });
+    }
+
+    @Test
+    void savedBlocksRetainTheirMeaningForNewStartsAndExplicitExceptions() {
+        Availability draft = new Availability();
+        draft.blockDay(DATE.plusDays(1));
+        draft.block(TimeRange.parse(DATE, "19:00", "22:00"));
+        draft.blockSlot(DATE, LocalTime.of(11, 0));
+        draft.unblock(DATE, LocalTime.of(19, 0), List.of("19:00"));
+        ExamPeriod calendar = new ExamPeriod(DATE, 2);
+        calendar.addSlotToDay(DATE, new TimeSlot(DATE, 1, LocalTime.of(22, 0)));
+        TimeSlot blocked = new TimeSlot(DATE.plusDays(1), 1, LocalTime.NOON);
+        calendar.addSlotToDay(blocked.getDate(), blocked);
+        calendar.markUnavailable(blocked);
+        calendar.setRestrictions(draft.restrictions());
+        ExamPeriod copy = new ExamPeriod(calendar);
+        Schedule schedule = new Schedule(copy);
+        schedule.setValid(true); // Repository fixture isolates serialization from generation.
+        var repository = new ScheduleRepository();
+        Path file = temp.resolve("blocks.json");
+        repository.saveSchedule(schedule, file);
+        var reopened = repository.loadSchedule(file);
+        assertFalse(reopened.isValid());
+        SchedulingInputs.prepareLoaded(reopened);
+        var restored = Availability.from(reopened.getExamPeriod());
+        assertFalse(restored.allows(DATE, LocalTime.of(20, 0)));
+        assertFalse(restored.allows(DATE, LocalTime.of(11, 0)));
+        assertTrue(restored.allows(DATE, LocalTime.of(19, 0)));
+        assertTrue(restored.allows(DATE, LocalTime.of(22, 0)));
+        assertFalse(restored.allows(DATE.plusDays(1), LocalTime.NOON));
+        calendar.setRestrictions(List.of());
+        assertFalse(SchedulingInputs.samePeriod(calendar, copy));
+        blocked.setAvailable(true);
+        calendar.setRestrictions(draft.restrictions());
+        assertThrows(IllegalArgumentException.class, () -> Availability.from(calendar));
+    }
+
+    @Test
+    void importsCanRunBeforeTheMainViewIsAttachedToAStage() throws Exception {
+        var request = new ImportRequest(Files.writeString(temp.resolve("rooms.txt"), "ID;Capacity\nA101;10"),
+                Files.writeString(temp.resolve("courses.txt"), "A\n[01]"), null, null);
+        fx(() -> {
+            var detached = new FXMLLoader(MainController.class.getResource("/ui/view/MainView.fxml"));
+            detached.load();
+            MainController controller = detached.getController();
+            controller.importFiles(request);
+            controller.importFiles(request);
+            assertTrue(((Label) detached.getNamespace().get("dataSummary")).getText().contains("1"));
+            return null;
+        });
     }
 }

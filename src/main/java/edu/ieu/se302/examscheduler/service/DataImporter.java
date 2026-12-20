@@ -42,15 +42,11 @@ public class DataImporter {
         }
 
         List<Classroom> classrooms = classroomParser.parse(classroomPath);
-        Set<String> studentIds = studentListPath == null ? Set.of() : referenceListParser.parseIds(studentListPath);
-        Set<String> courseCodes = courseListPath == null ? Set.of() : referenceListParser.parseIds(courseListPath);
-        List<Course> courses = enrollmentParser.parse(enrollmentPath, studentIds, courseCodes);
-        if (courses.isEmpty()) {
-            throw new FileFormatException(enrollmentPath.getFileName().toString(), 0,
-                    "Enrollment file contains no courses (empty or comments only).");
-        }
+        Set<String> studentIds = studentListPath == null ? Set.of() : referenceListParser.parseStudentIds(studentListPath);
         Map<String, Integer> priorities = courseListPath == null
-                ? Map.of() : referenceListParser.parsePriorities(courseListPath);
+                ? Map.of() : referenceListParser.parseCourses(courseListPath);
+        Set<String> courseCodes = priorities.keySet();
+        List<Course> courses = enrollmentParser.parse(enrollmentPath, studentIds, courseCodes);
         for (Course course : courses) {
             Integer priority = priorities.get(course.getCourseCode());
             if (priority != null) course.setPriority(priority);

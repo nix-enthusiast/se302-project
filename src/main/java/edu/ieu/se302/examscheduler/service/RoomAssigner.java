@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /**
  * Assigns classrooms to the courses scheduled in a single time slot.
@@ -83,6 +84,12 @@ public class RoomAssigner {
                                         boolean sameBlockAndFloor,
                                         RoomPreference preference,
                                         boolean[] limitHit) {
+        return assignSlot(coursesInSlot, classrooms, sameBlockAndFloor, preference, limitHit, () -> false);
+    }
+
+    Optional<SlotAllocation> assignSlot(List<Course> coursesInSlot, List<Classroom> classrooms,
+                                        boolean sameBlockAndFloor, RoomPreference preference,
+                                        boolean[] limitHit, BooleanSupplier stopped) {
         RoomPreference pref = preference == null ? RoomPreference.MIN_WASTE : preference;
         if (coursesInSlot == null || coursesInSlot.isEmpty()) {
             return Optional.of(new SlotAllocation());
@@ -99,6 +106,7 @@ public class RoomAssigner {
         Map<Course, List<Classroom>> chosenRooms = new LinkedHashMap<>();
         boolean greedyOk = true;
         for (Course c : ordered) {
+            if (stopped.getAsBoolean()) return Optional.empty();
             List<Classroom> chosen = pickRooms(c.getEnrollmentCount(), free, sameBlockAndFloor, pref);
             if (chosen == null) {
                 greedyOk = false;
@@ -110,13 +118,13 @@ public class RoomAssigner {
 
         // Pass 2: exact fallback
         if (!greedyOk) {
-            Fallback f = new Fallback(ordered, sameBlockAndFloor);
+            Fallback f = new Fallback(ordered, sameBlockAndFloor, stopped);
             List<Classroom> fallbackFree = new ArrayList<>(rooms);
             fallbackFree.sort(BY_CAPACITY_DESC);
             boolean found = assignCourse(f, 0, fallbackFree);
             if (!found) {
                 // A06: distinguish node-cap from proven impossible
-                if (f.nodes > FALLBACK_NODE_LIMIT && limitHit != null) {
+                if (f.limited && limitHit != null) {
                     limitHit[0] = true;
                 }
                 return Optional.empty();
@@ -173,7 +181,7 @@ public class RoomAssigner {
             List<Classroom> byDesc = new ArrayList<>(g);
             byDesc.sort(BY_CAPACITY_DESC);
             List<Classroom> chosen = new ArrayList<>();
-            int sum = 0;
+            long sum = 0;
             for (Classroom r : byDesc) {
                 chosen.add(r);
                 sum += r.getCapacity();
@@ -182,8 +190,8 @@ public class RoomAssigner {
             if (pref == RoomPreference.MIN_WASTE && chosen.size() > 1) {
                 // Replace the last room by the smallest remaining room that still covers.
                 Classroom last = chosen.remove(chosen.size() - 1);
-                int rest = sum - last.getCapacity();
-                Classroom better = smallestCovering(g, need - rest, chosen);
+                long rest = sum - last.getCapacity();
+                Classroom better = smallestCovering(g, Math.toIntExact(need - rest), chosen);
                 chosen.add(better != null ? better : last);
             }
             return chosen;
@@ -215,7 +223,7 @@ public class RoomAssigner {
             }
         }
         result.addAll(byKey.values());
-        result.sort(Comparator.comparingInt(RoomAssigner::totalCapacity).reversed()
+        result.sort(Comparator.comparingLong(RoomAssigner::totalCapacity).reversed()
                 .thenComparing(g -> g.get(0).getRoomId(), Comparator.nullsLast(Comparator.naturalOrder())));
         return result;
     }
@@ -230,8 +238,8 @@ public class RoomAssigner {
         return best;
     }
 
-    private static int totalCapacity(List<Classroom> rooms) {
-        int sum = 0;
+    private static long totalCapacity(List<Classroom> rooms) {
+        long sum = 0;
         for (Classroom r : rooms) sum += r.getCapacity();
         return sum;
     }
@@ -245,9 +253,17 @@ public class RoomAssigner {
         final List<Course> courses;
         final boolean sameBlock;
         final Map<Course, List<Classroom>> chosen = new LinkedHashMap<>();
+        final BooleanSupplier stopped;
+        boolean limited;
         int nodes;
 
-        Fallback(List<Course> courses, boolean sameBlock) {
+        boolean exhausted() {
+            limited |= ++nodes > FALLBACK_NODE_LIMIT || stopped.getAsBoolean();
+            return limited;
+        }
+
+        Fallback(List<Course> courses, boolean sameBlock, BooleanSupplier stopped) {
+            this.stopped = stopped;
             this.courses = courses;
             this.sameBlock = sameBlock;
         }
@@ -255,12 +271,13 @@ public class RoomAssigner {
 
     private boolean assignCourse(Fallback f, int index, List<Classroom> free) {
         if (index == f.courses.size()) return true;
-        if (++f.nodes > FALLBACK_NODE_LIMIT) return false;
+        if (f.exhausted()) return false;
 
         // Prune: the remaining courses must fit into the remaining capacity.
         long remainingNeed = 0;
         for (int i = index; i < f.courses.size(); i++) remainingNeed += f.courses.get(i).getEnrollmentCount();
-        if (remainingNeed > totalCapacity(free)) return false;
+        long slack = totalCapacity(free) - remainingNeed;
+        if (slack < 0) return false;
 
         Course c = f.courses.get(index);
         int need = c.getEnrollmentCount();
@@ -275,10 +292,10 @@ public class RoomAssigner {
             if (totalCapacity(g) < need) continue;
             List<Classroom> byDesc = new ArrayList<>(g);
             byDesc.sort(BY_CAPACITY_DESC);
-            int[] suffix = new int[byDesc.size() + 1];
+            long[] suffix = new long[byDesc.size() + 1];
             for (int i = byDesc.size() - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + byDesc.get(i).getCapacity();
-            if (trySubsets(f, index, free, byDesc, suffix, 0, 0, need, new ArrayList<>())) return true;
-            if (f.nodes > FALLBACK_NODE_LIMIT) return false;
+            if (trySubsets(f, index, free, byDesc, suffix, 0, 0, need, slack, new ArrayList<>())) return true;
+            if (f.limited) return false;
         }
         return false;
     }
@@ -288,8 +305,8 @@ public class RoomAssigner {
      * first reaches {@code need}, and recurses into the next course for each.
      */
     private boolean trySubsets(Fallback f, int index, List<Classroom> free,
-                               List<Classroom> rooms, int[] suffix,
-                               int pos, int sum, int need, List<Classroom> picked) {
+                               List<Classroom> rooms, long[] suffix,
+                               int pos, long sum, int need, long slack, List<Classroom> picked) {
         if (sum >= need) {
             List<Classroom> rest = new ArrayList<>(free);
             rest.removeAll(picked);
@@ -298,19 +315,21 @@ public class RoomAssigner {
             f.chosen.remove(f.courses.get(index));
             return false;
         }
-        if (pos == rooms.size() || sum + suffix[pos] < need) return false;
-        if (++f.nodes > FALLBACK_NODE_LIMIT) return false;
-
-        Classroom r = rooms.get(pos);
-        picked.add(r);
-        if (trySubsets(f, index, free, rooms, suffix, pos + 1, sum + r.getCapacity(), need, picked)) return true;
-        picked.remove(picked.size() - 1);
-        return trySubsets(f, index, free, rooms, suffix, pos + 1, sum, need, picked);
+        if (f.exhausted()) return false;
+        // Within one location group, equal capacities are interchangeable. Never consume
+        // more spare seats than the remaining exams can afford to lose.
+        for (int i = pos; i < rooms.size(); i++) {
+            if (sum + suffix[i] < need || f.limited) break;
+            Classroom room = rooms.get(i);
+            if (i > pos && room.getCapacity() == rooms.get(i - 1).getCapacity()) continue;
+            long next = sum + room.getCapacity();
+            if (next > need + slack) continue;
+            picked.add(room);
+            if (trySubsets(f, index, free, rooms, suffix, i + 1, next, need, slack, picked)) return true;
+            picked.removeLast();
+        }
+        return false;
     }
-
-    // =========================================================================
-    // Seating
-    // =========================================================================
 
     /**
      * Seats the students (sorted by student ID) into the chosen rooms,
