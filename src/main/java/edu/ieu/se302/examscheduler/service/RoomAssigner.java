@@ -68,6 +68,21 @@ public class RoomAssigner {
                                                List<Classroom> classrooms,
                                                boolean sameBlockAndFloor,
                                                RoomPreference preference) {
+        return assignSlot(coursesInSlot, classrooms, sameBlockAndFloor, preference, null);
+    }
+
+    /**
+     * Same as {@link #assignSlot(List, List, boolean, RoomPreference)} but sets
+     * {@code limitHit[0] = true} when the exact fallback search was cut short by
+     * {@link #FALLBACK_NODE_LIMIT} (A06: distinguish "capped" from "proven impossible").
+     * Pass {@code null} for {@code limitHit} to get the same behaviour as the
+     * four-argument overload.
+     */
+    Optional<SlotAllocation> assignSlot(List<Course> coursesInSlot,
+                                        List<Classroom> classrooms,
+                                        boolean sameBlockAndFloor,
+                                        RoomPreference preference,
+                                        boolean[] limitHit) {
         RoomPreference pref = preference == null ? RoomPreference.MIN_WASTE : preference;
         if (coursesInSlot == null || coursesInSlot.isEmpty()) {
             return Optional.of(new SlotAllocation());
@@ -95,8 +110,18 @@ public class RoomAssigner {
 
         // Pass 2: exact fallback
         if (!greedyOk) {
-            chosenRooms = backtrackRooms(ordered, rooms, sameBlockAndFloor);
-            if (chosenRooms == null) return Optional.empty();
+            Fallback f = new Fallback(ordered, sameBlockAndFloor);
+            List<Classroom> fallbackFree = new ArrayList<>(rooms);
+            fallbackFree.sort(BY_CAPACITY_DESC);
+            boolean found = assignCourse(f, 0, fallbackFree);
+            if (!found) {
+                // A06: distinguish node-cap from proven impossible
+                if (f.nodes > FALLBACK_NODE_LIMIT && limitHit != null) {
+                    limitHit[0] = true;
+                }
+                return Optional.empty();
+            }
+            chosenRooms = f.chosen;
         }
 
         Map<Course, List<ExamAssignment>> result = new LinkedHashMap<>();
@@ -226,20 +251,6 @@ public class RoomAssigner {
             this.courses = courses;
             this.sameBlock = sameBlock;
         }
-    }
-
-    /**
-     * Exact search: assigns a set of free rooms to each course in turn
-     * (largest course first) and backtracks on dead ends. Returns
-     * {@code null} if no assignment exists or the node limit is reached.
-     */
-    private Map<Course, List<Classroom>> backtrackRooms(List<Course> orderedCourses,
-                                                        List<Classroom> rooms,
-                                                        boolean sameBlock) {
-        Fallback f = new Fallback(orderedCourses, sameBlock);
-        List<Classroom> free = new ArrayList<>(rooms);
-        free.sort(BY_CAPACITY_DESC);
-        return assignCourse(f, 0, free) ? f.chosen : null;
     }
 
     private boolean assignCourse(Fallback f, int index, List<Classroom> free) {
