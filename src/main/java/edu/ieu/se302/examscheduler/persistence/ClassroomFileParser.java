@@ -16,11 +16,20 @@ public class ClassroomFileParser {
         Set<String> seenIds = new HashSet<>();
         try {
             List<String> lines = Files.readAllLines(filePath);
+            if (!lines.isEmpty() && lines.getFirst().startsWith("\uFEFF")) {
+                lines.set(0, lines.getFirst().substring(1));
+            }
             boolean headerSkipped = false;
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i).trim();
                 if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
-                if (!headerSkipped) { headerSkipped = true; continue; }
+                if (!headerSkipped) {
+                    if (line.matches(".*[;:]\\s*[+-]?\\d+")) {
+                        throw error(filePath, i + 1, "Missing classroom header (ID;Capacity).");
+                    }
+                    headerSkipped = true;
+                    continue;
+                }
                 String[] fields = line.split("[;:]", -1);
                 if (fields.length != 2) throw error(filePath, i + 1, "Expected ID;Capacity or ID:Capacity.");
                 String id = fields[0].trim();
@@ -32,7 +41,7 @@ public class ClassroomFileParser {
                 if (!seenIds.add(id)) throw error(filePath, i + 1, "Duplicate classroom ID: " + id);
                 Classroom classroom = new Classroom(id, capacity);
                 java.util.regex.Matcher location = java.util.regex.Pattern
-                        .compile("^([A-Za-z]+)(\\d)(.*)$").matcher(id);
+                        .compile("^([A-Za-z]+)(\\d)\\d+$").matcher(id);
                 if (location.matches()) {
                     classroom.setBuildingBlock(location.group(1));
                     classroom.setFloor(Integer.parseInt(location.group(2)));

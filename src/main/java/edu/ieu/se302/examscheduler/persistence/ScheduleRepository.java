@@ -25,16 +25,14 @@ import java.util.List;
 import java.util.Map;
 
 public class ScheduleRepository {
-    private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
+    private final Gson gson = new GsonBuilder().setStrictness(com.google.gson.Strictness.STRICT).setPrettyPrinting().create();
 
     public void saveSchedule(Schedule schedule, Path targetPath) {
         requireValid(schedule);
         if (targetPath == null) throw new IllegalArgumentException("Target path is required.");
         SavedSchedule saved = toSavedSchedule(schedule);
         try {
-            Path parent = targetPath.toAbsolutePath().getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Files.writeString(targetPath, gson.toJson(saved), StandardCharsets.UTF_8);
+            replace(targetPath, gson.toJson(saved));
         } catch (IOException ex) {
             throw new UncheckedIOException("Could not save schedule to " + targetPath, ex);
         }
@@ -46,9 +44,13 @@ public class ScheduleRepository {
             SavedSchedule saved = gson.fromJson(reader, SavedSchedule.class);
             if (saved == null || saved.startDate == null) throw new IllegalArgumentException("Invalid schedule JSON.");
             ExamPeriod period = new ExamPeriod(LocalDate.parse(saved.startDate), saved.numberOfDays);
+            if (saved.restrictions != null) period.setRestrictions(saved.restrictions);
             Map<String, TimeSlot> slotsByKey = new LinkedHashMap<>();
             if (saved.periodSlots != null) {
                 for (SavedSlot item : saved.periodSlots) {
+                    if (item.slotIndex == null || item.available == null) {
+                        throw new IllegalArgumentException("Incomplete timetable slot.");
+                    }
                     TimeSlot slot = new TimeSlot(LocalDate.parse(item.date), item.slotIndex, LocalTime.parse(item.startTime));
                     slot.setAvailable(item.available);
                     period.addSlotToDay(slot.getDate(), slot);
@@ -63,6 +65,7 @@ public class ScheduleRepository {
             Map<String, Student> students = new LinkedHashMap<>();
             if (saved.exams != null) {
                 for (SavedExam item : saved.exams) {
+                    if (item.slotIndex == null) throw new IllegalArgumentException("Missing exam slot number.");
                     Course course = courses.computeIfAbsent(item.courseCode, Course::new);
                     // Only older files without a period slot list may infer slots from exams.
                     if (saved.periodSlots != null && !slotsByKey.containsKey(slotKey(item.date, item.slotIndex))) {
@@ -110,9 +113,11 @@ public class ScheduleRepository {
         StringBuilder csv = new StringBuilder("Date,Slot,StartTime,CourseCode,ClassroomID,AssignedStudentCount\n");
         for (Exam exam : schedule.getExams()) {
             TimeSlot slot = exam.getTimeSlot();
+            boolean zeroBased = schedule.getExamPeriod().getSlotsByDay().getOrDefault(slot.getDate(), List.of())
+                    .stream().anyMatch(s -> s.getSlotIndex() == 0);
             for (ExamAssignment assignment : exam.getAssignments()) {
                 csv.append(csv(slot.getDate().toString())).append(',')
-                        .append(slot.getSlotIndex() + 1).append(',')
+                        .append(slot.getSlotIndex() + (zeroBased ? 1L : 0L)).append(',')
                         .append(csv(slot.getStartTime().toString())).append(',')
                         .append(csv(exam.getCourse().getCourseCode())).append(',')
                         .append(csv(assignment.getClassroom().getRoomId())).append(',')
@@ -120,11 +125,25 @@ public class ScheduleRepository {
             }
         }
         try {
-            Path parent = csvPath.toAbsolutePath().getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Files.writeString(csvPath, csv.toString(), StandardCharsets.UTF_8);
+            replace(csvPath, csv.toString());
         } catch (IOException ex) {
             throw new UncheckedIOException("Could not export CSV to " + csvPath, ex);
+        }
+    }
+
+    private static void replace(Path target, String contents) throws IOException {
+        Path destination = target.toAbsolutePath();
+        Path parent = destination.getParent();
+        if (parent == null) throw new IOException("Choose a file inside a directory.");
+        Files.createDirectories(parent);
+        Path staged = Files.createTempFile(parent, ".aess-", ".tmp");
+        try {
+            Files.writeString(staged, contents, StandardCharsets.UTF_8);
+            // Fail safely on filesystems without atomic replacement, leaving the previous output intact.
+            Files.move(staged, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(staged);
         }
     }
 
@@ -138,6 +157,7 @@ public class ScheduleRepository {
         ExamPeriod period = schedule.getExamPeriod();
         saved.startDate = period.getStartDate().toString();
         saved.numberOfDays = period.getNumberOfDays();
+        saved.restrictions = period.getRestrictions();
         saved.periodSlots = new ArrayList<>();
         for (Map.Entry<LocalDate, List<TimeSlot>> day : period.getSlotsByDay().entrySet()) {
             for (TimeSlot slot : day.getValue()) {
@@ -176,11 +196,12 @@ public class ScheduleRepository {
     private static String slotKey(String date, int index) { return date + "#" + index; }
 
     private static class SavedSchedule {
+        List<ExamPeriod.Restriction> restrictions;
         String startDate; int numberOfDays; List<SavedSlot> periodSlots; List<SavedExam> exams;
     }
-    private static class SavedSlot { String date; int slotIndex; String startTime; boolean available; }
+    private static class SavedSlot { String date; Integer slotIndex; String startTime; Boolean available; }
     private static class SavedExam {
-        String courseCode; String date; int slotIndex; String startTime; List<SavedAssignment> assignments;
+        String courseCode; String date; Integer slotIndex; String startTime; List<SavedAssignment> assignments;
     }
     private static class SavedAssignment {
         String classroomId; int capacity; String buildingBlock; int floor; List<String> studentIds;

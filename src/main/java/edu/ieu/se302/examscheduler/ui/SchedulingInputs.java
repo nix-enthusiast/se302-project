@@ -9,7 +9,6 @@ import edu.ieu.se302.examscheduler.service.ValidationReport;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.*;
-import java.util.function.Consumer;
 
 import static edu.ieu.se302.examscheduler.ui.MainController.text;
 
@@ -72,6 +71,7 @@ record SchedulingInputs(ImportedData data, ExamPeriod period, SchedulingOptions 
             }
         }
         if (saved.getSlotsByDay().size() != count) throw new IllegalArgumentException(text("load.slot"));
+        Availability.from(saved);
         for (Exam exam : loaded.getExams()) {
             requireId(exam.getCourse().getCourseCode());
             for (ExamAssignment assignment : exam.getAssignments()) {
@@ -105,6 +105,7 @@ record SchedulingInputs(ImportedData data, ExamPeriod period, SchedulingOptions 
 
     static boolean samePeriod(ExamPeriod a, ExamPeriod b) {
         if (a == null || b == null || !a.getStartDate().equals(b.getStartDate())
+                || !a.getRestrictions().equals(b.getRestrictions())
                 || a.getNumberOfDays() != b.getNumberOfDays()
                 || !a.getSlotsByDay().keySet().equals(b.getSlotsByDay().keySet())) return false;
         for (var day : a.getSlotsByDay().entrySet()) {
@@ -152,25 +153,6 @@ record SchedulingInputs(ImportedData data, ExamPeriod period, SchedulingOptions 
 
     void validate(Schedule schedule, ConstraintChecker checker) {
         if (!matches(schedule)) throw new IllegalStateException(text("mismatch"));
-        // Check the configured order separately only if the shared slot model
-        // treats adjacent positions separated by a clock gap as independent.
-        if (period.getSlotsByDay().values().stream().anyMatch(SchedulingInputs::hasGap)) {
-            Schedule ordered = remapSlots(schedule, slot -> slot.setStartTime(
-                    LocalTime.MIDNIGHT.plusMinutes((slot.getSlotIndex() - 1L) * TimeSlot.DURATION_MINUTES)));
-            ValidationReport report = checker.check(ordered, data, options);
-            if (!report.isValid()) throw invalid(report);
-        }
-        requireValid(schedule, checker);
-    }
-
-    private static boolean hasGap(List<TimeSlot> day) {
-        for (int i = 1; i < day.size(); i++) {
-            if (!day.get(i).isConsecutiveTo(day.get(i - 1))) return true;
-        }
-        return false;
-    }
-
-    private void requireValid(Schedule schedule, ConstraintChecker checker) {
         if (!checker.validate(schedule, data, options) || !schedule.isValid()) {
             throw invalid(checker.check(schedule, data, options));
         }
@@ -179,30 +161,5 @@ record SchedulingInputs(ImportedData data, ExamPeriod period, SchedulingOptions 
     private IllegalStateException invalid(ValidationReport report) {
         String detail = report.getViolations().isEmpty() ? "" : report.getViolations().getFirst().getMessage();
         return new IllegalStateException(text("invalid.schedule", detail));
-    }
-
-    /** The CSV writer adds one to each slot. Stage 1 and the scheduler use one-based slots. */
-    Schedule forCsv(Schedule schedule, ConstraintChecker checker) {
-        Schedule copy = remapSlots(schedule, slot -> slot.setSlotIndex(slot.getSlotIndex() - 1));
-        requireValid(copy, checker);
-        return copy;
-    }
-
-    private static Schedule remapSlots(Schedule original, Consumer<TimeSlot> transform) {
-        ExamPeriod copy = new ExamPeriod(original.getExamPeriod());
-        Map<Slot, TimeSlot> byOriginal = new HashMap<>();
-        for (List<TimeSlot> day : copy.getSlotsByDay().values()) {
-            for (TimeSlot slot : day) {
-                byOriginal.put(new Slot(slot), slot);
-                transform.accept(slot);
-            }
-        }
-        Schedule result = new Schedule(copy);
-        for (Exam exam : original.getExams()) {
-            Exam mapped = new Exam(exam.getCourse(), byOriginal.get(new Slot(exam.getTimeSlot())));
-            mapped.getAssignments().addAll(exam.getAssignments());
-            result.getExams().add(mapped);
-        }
-        return result;
     }
 }

@@ -1,17 +1,64 @@
 package edu.ieu.se302.examscheduler.ui;
 
 import edu.ieu.se302.examscheduler.model.TimeSlot;
+import edu.ieu.se302.examscheduler.model.ExamPeriod;
+import edu.ieu.se302.examscheduler.model.ExamPeriod.Kind;
+import edu.ieu.se302.examscheduler.model.ExamPeriod.Restriction;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.*;
 
-/** Editing intent survives reopening and retry drafts. ExamPeriod stores only the resulting slot flags. */
+/** Editing intent survives reopening and retry drafts. */
 final class Availability {
     private final Set<LocalDate> wholeDays = new HashSet<>();
     private final Map<LocalDate, Set<LocalTime>> blocked = new HashMap<>();
     private final Map<LocalDate, List<TimeRange>> ranges = new HashMap<>();
     private final Map<LocalDate, Set<LocalTime>> exceptions = new HashMap<>();
+
+    List<Restriction> restrictions() {
+        List<Restriction> result = new ArrayList<>();
+        wholeDays.forEach(d -> result.add(new Restriction(Kind.DAY, d.toString(), 0, 1440)));
+        blocked.forEach((d, times) -> times.forEach(t -> result.add(at(Kind.SLOT, d, t))));
+        exceptions.forEach((d, times) -> times.forEach(t -> result.add(at(Kind.EXCEPTION, d, t))));
+        ranges.forEach((d, intervals) -> intervals.forEach(r -> result.add(new Restriction(Kind.RANGE,
+                d.toString(), r.from().toLocalTime().toSecondOfDay() / 60,
+                d.equals(r.until().toLocalDate()) ? r.until().toLocalTime().toSecondOfDay() / 60 : 1440))));
+        result.sort(Comparator.comparing(Restriction::date).thenComparing(Restriction::kind)
+                .thenComparingInt(Restriction::start).thenComparingInt(Restriction::end));
+        return result;
+    }
+
+    private static Restriction at(Kind kind, LocalDate date, LocalTime time) {
+        int minute = time.toSecondOfDay() / 60;
+        return new Restriction(kind, date.toString(), minute, minute);
+    }
+
+    static Availability from(ExamPeriod period) {
+        Availability result = new Availability();
+        for (Restriction r : period.getRestrictions()) {
+            LocalDate date = LocalDate.parse(r.date());
+            if (!period.getSlotsByDay().containsKey(date)) {
+                throw new IllegalArgumentException("Unavailable date outside the period.");
+            }
+            LocalTime start = LocalTime.MIDNIGHT.plusMinutes(r.start());
+            switch (r.kind()) {
+                case DAY -> result.wholeDays.add(date);
+                case SLOT -> result.blockSlot(date, start);
+                case EXCEPTION -> result.exceptions.computeIfAbsent(date, d -> new HashSet<>()).add(start);
+                case RANGE -> result.ranges.computeIfAbsent(date, d -> new ArrayList<>())
+                        .add(new TimeRange(date.atTime(start), date.atStartOfDay().plusMinutes(r.end())));
+            }
+        }
+        for (var day : period.getSlotsByDay().values()) {
+            for (TimeSlot slot : day) {
+                if (slot.isAvailable() && !result.allows(slot.getDate(), slot.getStartTime())) {
+                    throw new IllegalArgumentException("An available slot conflicts with a saved restriction.");
+                }
+            }
+        }
+        return result;
+    }
 
     Availability copy() {
         Availability copy = new Availability();
@@ -45,7 +92,7 @@ final class Availability {
 
     private boolean overlaps(TimeRange range, LocalTime time) {
         var start = range.from().toLocalDate().atTime(time);
-        return start.isBefore(range.until()) && start.plusMinutes(TimeSlot.DURATION_MINUTES).isAfter(range.from());
+        return start.isBefore(range.until()) && java.time.Duration.between(start, range.from()).toMinutes() < TimeSlot.DURATION_MINUTES;
     }
 
     void blockDay(LocalDate date) {

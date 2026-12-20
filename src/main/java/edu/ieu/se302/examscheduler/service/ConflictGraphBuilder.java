@@ -30,12 +30,17 @@ public class ConflictGraphBuilder {
      * @return the populated conflict graph
      */
     public ConflictGraph build(List<Course> courses) {
+        return build(courses, () -> false);
+    }
+
+    ConflictGraph build(List<Course> courses, java.util.function.BooleanSupplier stopped) {
         ConflictGraph graph = new ConflictGraph();
         if (courses == null) return graph;
 
         // student -> the courses of the list that the student takes, in list order
         Map<Student, List<Course>> coursesOfStudent = new LinkedHashMap<>();
         for (Course c : courses) {
+            if (stopped.getAsBoolean()) return graph;
             if (c == null) continue;
             graph.addNode(c);
             for (Student s : c.getEnrolledStudents()) {
@@ -46,6 +51,7 @@ public class ConflictGraphBuilder {
 
         for (List<Course> taken : coursesOfStudent.values()) {
             for (int i = 0; i < taken.size(); i++) {
+                if (stopped.getAsBoolean()) return graph;
                 for (int j = i + 1; j < taken.size(); j++) {
                     graph.addWeight(taken.get(i), taken.get(j), 1);
                 }

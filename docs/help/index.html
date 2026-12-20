@@ -64,7 +64,7 @@ M504;60</pre>
             <p>
                 Consists of repeating two-line blocks. The first line contains the course code; the second line lists
                 the enrolled student IDs separated by commas inside square brackets (<code>[ ]</code>). Quotes around
-                student IDs are optional and removed automatically.
+                student IDs must form matching pairs if used. A list must contain at least one ID.
             </p>
             <pre>SE302
 ['Std_ID_001', 'Std_ID_002', 'Std_ID_003']
@@ -93,9 +93,9 @@ CourseCode
 SE302;1
 CENG201</pre>
             <p>
-                In the optional course list, an entry may optionally include a numeric priority after a semicolon
-                (<code>CourseCode;Priority</code>, where lower numbers indicate earlier preferred placement when
-                priority optimization is enabled).
+                Use one unique student ID per line without a priority. In the course list, each code must be
+                unique and may have an integer priority after a semicolon. Priorities are read but optimization
+                is unavailable in this build.
             </p>
 
             <div class="callout callout-info">
@@ -103,6 +103,7 @@ CENG201</pre>
                 reference error, AESS reports the exact file name and line number, rejects the erroneous import
                 completely, stays open, and preserves your previously accepted data and timetable. After a successful
                 re-import, any previous timetable is cleared so outdated results cannot be saved or exported.
+                AESS rereads every retained file from disk, including files you did not reselect.
             </div>
         </section>
 
@@ -178,7 +179,7 @@ CENG201</pre>
             <h2>Optional extensions (when enabled)</h2>
             <ul>
                 <li><strong>Same block &amp; floor restriction:</strong> Keeps all classrooms assigned to a split exam on the same building block and floor (requires location metadata in room IDs).</li>
-                <li><strong>Optimization goal:</strong> Improves an already valid timetable (balanced spread, fewer days, fewer rooms, fewer unused seats, or priority order) without breaking any mandatory rule.</li>
+                <li><strong>Optimization goals:</strong> Unavailable in this build.</li>
                 <li><strong>Unavailable periods:</strong> Marks entire days or specific time intervals as blocked before scheduling.</li>
                 <li><strong>Compare alternatives:</strong> Generates and filters multiple validated timetables (including exam-free intervals) and reports whether the search was exhaustive or partial.</li>
             </ul>
@@ -279,9 +280,11 @@ CENG201</pre>
 
             <h2>Re-validation after open</h2>
             <p>
-                Every opened timetable is re-checked against every hard constraint (FR8 and FR9). If the file is
-                valid and consistent with the current imported data, it replaces the active timetable and all four
-                views become available immediately.
+                Import the matching classroom and enrollment files first. AESS checks the saved slots, courses,
+                students, rooms and assignments. If you have already configured a period, it must match.
+                Otherwise choose <strong>Apply</strong> to adopt the saved period or cancel to keep your session.
+                Newly saved files preserve blocked days, ranges and exceptions. Older files retain individual
+                slot flags only. Re-enter any ranges before changing start times in an older timetable.
             </p>
             <p>
                 If the opened file does <strong>not</strong> match the current imported data (for example, it was
@@ -289,9 +292,9 @@ CENG201</pre>
                 read-only preview dialog is shown. The dialog:
             </p>
             <ul>
-                <li>Displays all constraint violations found during re-validation.</li>
+                <li>Shows a mismatch summary or the first reported validation problem.</li>
                 <li>Does <strong>not</strong> replace the currently active valid timetable.</li>
-                <li>Does <strong>not</strong> enable Save or Export CSV.</li>
+                <li>Keeps Save and Export CSV unavailable for the preview.</li>
             </ul>
             <p>
                 To use an older timetable file after changing the imported data, re-import the original data files
@@ -302,8 +305,7 @@ CENG201</pre>
                 <strong>Optimization goals — not available in version 1.0.0:</strong> The optimization goal
                 options (Balanced spread, Fewest days, Fewest rooms, Least unused seats, Priority order) are
                 <strong>disabled</strong> in this release and will have no effect. The UI shows a notice
-                &ldquo;Optimization goals are unavailable in this build.&rdquo; This feature is planned for a
-                future release.
+                &ldquo;Optimization goals are unavailable in this build.&rdquo;
             </div>
         </section>
 
@@ -331,8 +333,8 @@ CENG201</pre>
 
             <h2>"No valid timetable was found" (infeasible exam period)</h2>
             <p>
-                AESS never displays an invalid or incomplete timetable. When no valid schedule fits the configured
-                window, the dialog reports the reason and lists unscheduled courses where known.
+                AESS never activates an invalid or incomplete timetable. When no valid schedule fits the configured
+                window, the results panel reports the reason and lists unscheduled courses where known.
             </p>
             <div class="callout callout-warn">
                 <strong>Common example (dense conflicts):</strong> On a day with 4 exam slots, the no-consecutive-slots

@@ -67,9 +67,6 @@ public class ImportController {
                 detail = detail.replace(", line 0:", ":");
             }
             reject(detail + " " + text("retry"));
-        } catch (StringIndexOutOfBoundsException ex) {
-            // A lone quote in a student list can escape the parser's checked error path.
-            reject(enrollments.effective().getFileName() + " — " + text("invalid.input"));
         }
     }
 

@@ -14,6 +14,31 @@ public class ExamPeriod {
     private Map<LocalDate, List<TimeSlot>> slotsByDay;
     private List<TimeSlot> unavailableSlots;
 
+    /** Slot flags alone cannot describe how to treat a new start inside a blocked interval. */
+    public enum Kind { DAY, SLOT, RANGE, EXCEPTION }
+
+    public record Restriction(Kind kind, String date, int start, int end) {
+        public Restriction {
+            LocalDate.parse(date);
+            if (kind == null || start < 0 || start >= 1440 || end > 1440
+                    || (kind == Kind.DAY && (start != 0 || end != 1440))
+                    || (kind == Kind.RANGE && end <= start)
+                    || ((kind == Kind.SLOT || kind == Kind.EXCEPTION) && end != start)) {
+                throw new IllegalArgumentException("Invalid availability restriction.");
+            }
+        }
+    }
+
+    private List<Restriction> restrictions = List.of();
+
+    public List<Restriction> getRestrictions() {
+        return restrictions;
+    }
+
+    public void setRestrictions(List<Restriction> restrictions) {
+        this.restrictions = List.copyOf(restrictions);
+    }
+
     public ExamPeriod(LocalDate startDate, int numberOfDays) {
         this.startDate = startDate;
         this.numberOfDays = numberOfDays;
@@ -23,6 +48,7 @@ public class ExamPeriod {
 
     public ExamPeriod(ExamPeriod other) {
         if (other == null) throw new IllegalArgumentException("ExamPeriod cannot be null.");
+        this.restrictions = other.restrictions;
         this.startDate = other.startDate;
         this.numberOfDays = other.numberOfDays;
         this.slotsByDay = new TreeMap<>();

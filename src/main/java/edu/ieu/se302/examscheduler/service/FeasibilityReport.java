@@ -14,6 +14,9 @@ public class FeasibilityReport {
     /** {@code true} if infeasibility has been proven mathematically. */
     public boolean provenInfeasible;
 
+    /** Input errors require correcting the period, not a proof about the course set. */
+    public boolean invalidPeriod;
+
     /** Adding dates or times cannot fix a course exceeding the applicable room capacity. */
     public boolean insufficientRoomCapacity;
 

@@ -158,6 +158,7 @@ class EndToEndTest {
                 null, null);
 
         // Capture the state of previous data BEFORE the failed import attempt
+        var contents = retained(previous);
         int prevCourseCount    = previous.courses().size();
         int prevRoomCount      = previous.classrooms().size();
         int prevStudentCount   = previous.students().size();
@@ -179,6 +180,7 @@ class EndToEndTest {
         Set<String> afterCodes = new HashSet<>();
         for (var c : previous.courses()) afterCodes.add(c.getCourseCode());
         assertEquals(prevCodes, afterCodes, "course codes must be unchanged");
+        assertEquals(contents, retained(previous));
     }
 
     // -------------------------------------------------------------------------
@@ -225,6 +227,8 @@ class EndToEndTest {
                     loadedExam.getTimeSlot().getStartTime(),
                     "Slot time mismatch for " + code);
             // Same classrooms
+            assertEquals(origExam.getTimeSlot().getSlotIndex(), loadedExam.getTimeSlot().getSlotIndex());
+            assertEquals(memberships(origExam), memberships(loadedExam));
             Set<String> origRooms = new HashSet<>();
             for (var a : origExam.getAssignments()) origRooms.add(a.getClassroom().getRoomId());
             Set<String> loadedRooms = new HashSet<>();
@@ -239,5 +243,28 @@ class EndToEndTest {
                 for (var s : a.getAssignedStudents()) loadedStudents.add(s.getStudentId());
             assertEquals(origStudents, loadedStudents, "Student set mismatch for " + code);
         }
+    }
+
+    private static java.util.List<Object> retained(ImportedData data) {
+        return java.util.List.of(
+                data.classrooms().stream().map(r -> java.util.Arrays.asList(
+                        r.getRoomId(), r.getCapacity(), r.getBuildingBlock(), r.getFloor())).toList(),
+                data.courses().stream().map(c -> java.util.Arrays.asList(c.getCourseCode(), c.getPriority(),
+                        c.getEnrolledStudents().stream().map(s -> s.getStudentId()).toList())).toList(),
+                data.students().stream().map(s -> java.util.List.of(s.getStudentId(),
+                        s.getEnrolledCourses().stream().map(c -> c.getCourseCode()).toList())).toList(),
+                Set.copyOf(data.validStudentIds()), Set.copyOf(data.validCourseCodes()),
+                java.util.Arrays.asList(data.classroomFile(), data.enrollmentFile(),
+                        data.studentListFile(), data.courseListFile()));
+    }
+
+    private static java.util.Map<String, Set<String>> memberships(edu.ieu.se302.examscheduler.model.Exam exam) {
+        var result = new java.util.HashMap<String, Set<String>>();
+        for (var assignment : exam.getAssignments()) {
+            Set<String> ids = new HashSet<>();
+            assignment.getAssignedStudents().forEach(student -> ids.add(student.getStudentId()));
+            assertNull(result.put(assignment.getClassroom().getRoomId(), ids));
+        }
+        return result;
     }
 }

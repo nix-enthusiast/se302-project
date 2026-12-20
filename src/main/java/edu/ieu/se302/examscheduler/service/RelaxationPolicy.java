@@ -97,13 +97,15 @@ public class RelaxationPolicy {
             }
         }
 
-        RelaxationOption addDays = new RelaxationOption();
-        addDays.type = RelaxationOption.Type.ADD_DAY;
-        addDays.date = lastDay.plusDays(1);
-        addDays.count = days;
-        addDays.description = "Add " + days + (days == 1 ? " day" : " days")
-                + " to the end of the exam period (new days copy the slots of the last day). " + why;
-        options.add(addDays);
+        if (lastDay.toEpochDay() + days <= LocalDate.MAX.toEpochDay()) {
+            RelaxationOption addDays = new RelaxationOption();
+            addDays.type = RelaxationOption.Type.ADD_DAY;
+            addDays.date = lastDay.plusDays(1);
+            addDays.count = days;
+            addDays.description = "Add " + days + (days == 1 ? " day" : " days")
+                    + " to the end of the exam period (new days copy the slots of the last day). " + why;
+            options.add(addDays);
+        }
 
         RelaxationOption addSlot = suggestSlot(period);
         if (addSlot != null) options.add(addSlot);
@@ -130,6 +132,9 @@ public class RelaxationPolicy {
         switch (option.type) {
             case ADD_DAY -> {
                 int count = Math.max(1, option.count);
+                if (period.getStartDate().toEpochDay() + period.getNumberOfDays() - 1 + count > LocalDate.MAX.toEpochDay()) {
+                    throw new IllegalArgumentException("The additional days exceed the calendar range.");
+                }
                 for (int k = 0; k < count; k++) {
                     period.addDay();
                     LocalDate added = period.getStartDate().plusDays(period.getNumberOfDays() - 1);
@@ -185,6 +190,10 @@ public class RelaxationPolicy {
             for (TimeSlot t : configured) {
                 if (t.getStartTime() == null) continue;
                 LocalTime end = t.getStartTime().plusMinutes(t.getDurationMinutes());
+                if (end.isBefore(t.getStartTime())) {
+                    start = LocalTime.MAX;
+                    break;
+                }
                 if (end.isAfter(start)) start = end;
             }
             LocalTime end = start.plusMinutes(TimeSlot.DURATION_MINUTES);

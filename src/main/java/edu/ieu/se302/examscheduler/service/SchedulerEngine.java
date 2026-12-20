@@ -142,33 +142,29 @@ public class SchedulerEngine {
                                      BooleanSupplier cancelled) {
         requireInputs(data, period);
         SchedulingOptions opts = options != null ? options : new SchedulingOptions();
-        fillDefaultSlotsIfEmpty(period);
-
-        List<TimeSlot> slots = availableSlots(period);
-
-        // A02: reject a period whose slots overlap on the same day
-        List<String> overlapErrors = detectOverlappingSlots(slots);
-        if (!overlapErrors.isEmpty()) {
-            FeasibilityReport overlapReport = new FeasibilityReport();
-            overlapReport.findings = new ArrayList<>(overlapErrors);
-            overlapReport.provenInfeasible = true;
-            return failure(SchedulingResult.FailureKind.PROVEN_INFEASIBLE,
-                    new ArrayList<>(data.courses() == null ? List.of() : data.courses()),
-                    overlapErrors, overlapReport);
+        Budget budget = new Budget(opts, cancelled);
+        FeasibilityReport invalid = preparePeriod(period, budget);
+        if (budget.getAsBoolean()) return budget.failure();
+        if (invalid != null) {
+            return failure(SchedulingResult.FailureKind.SEARCH_COMPLETED_NO_RESULT,
+                    new ArrayList<>(data.courses()), invalid.findings, invalid);
         }
-
-        ConflictGraph graph = graphBuilder.build(data.courses());
-        PreCheck pre = runPreCheck(data, period, opts, graph, slots);
+        List<TimeSlot> slots = availableSlots(period);
+        ConflictGraph graph = graphBuilder.build(data.courses(), budget);
+        if (budget.getAsBoolean()) return budget.failure();
+        PreCheck pre = runPreCheck(data, period, opts, graph, slots, budget);
+        if (budget.getAsBoolean()) return budget.failure();
         if (pre.report.provenInfeasible) {
             return failure(SchedulingResult.FailureKind.PROVEN_INFEASIBLE,
                     new ArrayList<>(pre.involved), pre.report.findings, pre.report);
         }
 
-        Search search = new Search(data, period, opts, graph, slots, cancelled, false, 0);
+        Search search = new Search(data, period, opts, graph, slots, budget, false, 0);
         Outcome outcome = search.run();
         if (outcome == Outcome.FOUND) {
             Schedule candidate = search.buildSchedule();
             ValidationReport selfCheck = constraintChecker.check(candidate, data, opts);
+            if (budget.getAsBoolean()) return budget.failure();
             if (!selfCheck.isValid()) {
                 // Must never happen; never hand out an invalid timetable (FR18).
                 List<String> details = new ArrayList<>();
@@ -216,10 +212,11 @@ public class SchedulerEngine {
                                       SchedulingOptions options) {
         requireInputs(data, period);
         SchedulingOptions opts = options != null ? options : new SchedulingOptions();
-        fillDefaultSlotsIfEmpty(period);
+        FeasibilityReport invalid = preparePeriod(period, () -> false);
+        if (invalid != null) return invalid;
         List<TimeSlot> slots = availableSlots(period);
         ConflictGraph graph = graphBuilder.build(data.courses());
-        return runPreCheck(data, period, opts, graph, slots).report;
+        return runPreCheck(data, period, opts, graph, slots, () -> false).report;
     }
 
     /**
@@ -241,22 +238,28 @@ public class SchedulerEngine {
                                                         BooleanSupplier cancelled) {
         requireInputs(data, period);
         SchedulingOptions opts = options != null ? options : new SchedulingOptions();
-        fillDefaultSlotsIfEmpty(period);
-
         AlternativeSearchResult result = new AlternativeSearchResult();
         result.alternatives = new ArrayList<>();
-        result.exhaustive = false;
         if (maxAlternatives <= 0) return result;
 
+        Budget budget = new Budget(opts, cancelled);
+        FeasibilityReport invalid = preparePeriod(period, budget);
+        if (budget.getAsBoolean()) return result;
+        if (invalid != null) {
+            result.inputErrors = invalid.findings;
+            return result;
+        }
         List<TimeSlot> slots = availableSlots(period);
-        ConflictGraph graph = graphBuilder.build(data.courses());
-        PreCheck pre = runPreCheck(data, period, opts, graph, slots);
+        ConflictGraph graph = graphBuilder.build(data.courses(), budget);
+        if (budget.getAsBoolean()) return result;
+        PreCheck pre = runPreCheck(data, period, opts, graph, slots, budget);
+        if (budget.getAsBoolean()) return result;
         if (pre.report.provenInfeasible) {
             result.exhaustive = true;      // proven: no timetable exists at all
             return result;
         }
 
-        Search search = new Search(data, period, opts, graph, slots, cancelled, true, maxAlternatives);
+        Search search = new Search(data, period, opts, graph, slots, budget, true, maxAlternatives);
         Outcome outcome = search.run();
         result.alternatives = search.found;
         result.exhaustive = outcome == Outcome.EXHAUSTED;
@@ -288,8 +291,7 @@ public class SchedulerEngine {
                 TimeSlot t = e.getTimeSlot();
                 if (t == null || t.getDate() == null || t.getStartTime() == null) continue;
                 LocalDateTime start = LocalDateTime.of(t.getDate(), t.getStartTime());
-                LocalDateTime end = start.plusMinutes(t.getDurationMinutes());
-                if (start.isBefore(to) && from.isBefore(end)) {
+                if (start.isBefore(to) && Duration.between(start, from).toMinutes() < t.getDurationMinutes()) {
                     free = false;
                     break;
                 }
@@ -314,20 +316,28 @@ public class SchedulerEngine {
      * @return {@code true} if default slots were added
      */
     public static boolean fillDefaultSlotsIfEmpty(ExamPeriod period) {
-        if (period == null || period.getStartDate() == null) return false;
+        return fillDefaultSlotsIfEmpty(period, () -> false);
+    }
+
+    private static boolean fillDefaultSlotsIfEmpty(ExamPeriod period, BooleanSupplier stopped) {
+        if (!validDates(period)) return false;
         for (int d = 0; d < period.getNumberOfDays(); d++) {
+            if (stopped.getAsBoolean()) return false;
             List<TimeSlot> daySlots = period.getSlotsByDay().get(period.getStartDate().plusDays(d));
             if (daySlots != null && !daySlots.isEmpty()) return false;
         }
+        Map<LocalDate, List<TimeSlot>> defaults = new LinkedHashMap<>();
         for (int d = 0; d < period.getNumberOfDays(); d++) {
+            if (stopped.getAsBoolean()) return false;
             LocalDate date = period.getStartDate().plusDays(d);
             int idx = 1;
             for (LocalTime t = windowStart(date);
                  !t.plusMinutes(TimeSlot.DURATION_MINUTES).isAfter(windowEnd(date));
                  t = t.plusMinutes(TimeSlot.DURATION_MINUTES)) {
-                period.addSlotToDay(date, new TimeSlot(date, idx++, t));
+                defaults.computeIfAbsent(date, ignored -> new ArrayList<>()).add(new TimeSlot(date, idx++, t));
             }
         }
+        period.getSlotsByDay().putAll(defaults);
         return true;
     }
 
@@ -353,9 +363,14 @@ public class SchedulerEngine {
      */
     static List<TimeSlot> availableSlots(ExamPeriod period) {
         List<TimeSlot> result = new ArrayList<>();
-        if (period == null || period.getStartDate() == null) return result;
-        Set<TimeSlot> blocked = Collections.newSetFromMap(new IdentityHashMap<>());
-        blocked.addAll(period.getUnavailableSlots());
+        if (!validDates(period)) return result;
+        record Blocked(LocalDate date, int index, LocalTime start) {
+            Blocked(TimeSlot slot) {
+                this(slot.getDate(), slot.getSlotIndex(), slot.getStartTime());
+            }
+        }
+        Set<Blocked> blocked = new LinkedHashSet<>();
+        for (TimeSlot slot : period.getUnavailableSlots()) blocked.add(new Blocked(slot));
         for (int d = 0; d < period.getNumberOfDays(); d++) {
             LocalDate date = period.getStartDate().plusDays(d);
             List<TimeSlot> daySlots = period.getSlotsByDay().get(date);
@@ -364,7 +379,7 @@ public class SchedulerEngine {
             sorted.sort(Comparator.comparing(TimeSlot::getStartTime, Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparingInt(TimeSlot::getSlotIndex));
             for (TimeSlot t : sorted) {
-                if (t != null && t.isAvailable() && !blocked.contains(t) && t.getStartTime() != null) result.add(t);
+                if (t != null && t.isAvailable() && !blocked.contains(new Blocked(t)) && t.getStartTime() != null) result.add(t);
             }
         }
         return result;
@@ -429,7 +444,7 @@ public class SchedulerEngine {
     }
 
     private PreCheck runPreCheck(ImportedData data, ExamPeriod period, SchedulingOptions opts,
-                                 ConflictGraph graph, List<TimeSlot> slots) {
+                                 ConflictGraph graph, List<TimeSlot> slots, BooleanSupplier stopped) {
         PreCheck pc = new PreCheck();
         List<String> findings = new ArrayList<>();
         List<Course> courses = data.courses() == null ? List.of() : data.courses();
@@ -471,7 +486,8 @@ public class SchedulerEngine {
         // P2: more seats needed than all slots together can offer
         long totalEnrollments = 0;
         for (Course c : courses) totalEnrollments += c.getEnrollmentCount();
-        long seatsOffered = (long) slots.size() * totalCapacity;
+        long seatsOffered = totalCapacity > Long.MAX_VALUE / Math.max(1, slots.size())
+                ? Long.MAX_VALUE : (long) slots.size() * totalCapacity;
         if (!slots.isEmpty() && totalEnrollments > seatsOffered) {
             findings.add("The exams need " + totalEnrollments + " seats in total, but the " + slots.size()
                     + " available slots offer only " + seatsOffered + " seats.");
@@ -504,7 +520,7 @@ public class SchedulerEngine {
         }
 
         // P4: pairwise conflicting courses need pairwise non-consecutive slots
-        List<Course> clique = graph.greedyClique();
+        List<Course> clique = graph.greedyClique(stopped);
         pc.report.cliqueSize = clique.size();
         if (!slots.isEmpty() && clique.size() > independentTotal) {
             findings.add(clique.size() + " courses all share students with each other ("
@@ -549,6 +565,53 @@ public class SchedulerEngine {
     // Results
     // =========================================================================
 
+    private static boolean validDates(ExamPeriod period) {
+        return period != null && period.getStartDate() != null && period.getNumberOfDays() > 0
+                && period.getStartDate().toEpochDay() + period.getNumberOfDays() - 1 <= LocalDate.MAX.toEpochDay();
+    }
+
+    private static FeasibilityReport preparePeriod(ExamPeriod period, BooleanSupplier stopped) {
+        fillDefaultSlotsIfEmpty(period, stopped);
+        List<String> errors = periodErrors(period, stopped);
+        if (errors.isEmpty()) return null;
+        FeasibilityReport invalid = new FeasibilityReport();
+        invalid.invalidPeriod = true;
+        invalid.findings = errors;
+        return invalid;
+    }
+
+    static List<String> periodErrors(ExamPeriod period, BooleanSupplier stopped) {
+        if (!validDates(period)) return List.of("The exam period needs a valid start and end date.");
+        if (period.getUnavailableSlots().contains(null)) return List.of("Missing unavailable slot.");
+        for (var entry : period.getSlotsByDay().entrySet()) {
+            if (stopped.getAsBoolean()) break;
+            long offset = entry.getKey().toEpochDay() - period.getStartDate().toEpochDay();
+            if (offset < 0 || offset >= period.getNumberOfDays() || entry.getValue() == null) {
+                return List.of("Configured slots must belong to the exam period.");
+            }
+            List<TimeSlot> day = new ArrayList<>(entry.getValue());
+            for (TimeSlot slot : day) {
+                if (stopped.getAsBoolean()) return List.of();
+                if (slot == null || !entry.getKey().equals(slot.getDate()) || slot.getStartTime() == null
+                        || slot.getStartTime().isAfter(LocalTime.of(22, 0)) || slot.getStartTime().getNano() != 0) {
+                    return List.of("Each slot needs a matching date and a two-hour interval within that day.");
+                }
+            }
+            day.sort(Comparator.comparing(TimeSlot::getStartTime));
+            TimeSlot previous = null;
+            for (TimeSlot slot : day) {
+                if (previous != null && previous.overlapsWith(slot)) {
+                    return detectOverlappingSlots(List.of(previous, slot));
+                }
+                if (slot.getSlotIndex() < 0 || previous != null && slot.getSlotIndex() <= previous.getSlotIndex()) {
+                    return List.of("Slot numbers must increase in chronological order.");
+                }
+                previous = slot;
+            }
+        }
+        return List.of();
+    }
+
     private static void requireInputs(ImportedData data, ExamPeriod period) {
         if (data == null) throw new IllegalArgumentException("Imported data is required.");
         if (period == null) throw new IllegalArgumentException("An exam period is required.");
@@ -589,14 +652,51 @@ public class SchedulerEngine {
             return failure(kind, new ArrayList<>(), List.of(), report);
         }
         List<Course> unscheduled = new ArrayList<>();
-        List<String> details = search.explainBest(unscheduled,
-                kind == SchedulingResult.FailureKind.SEARCH_LIMIT_REACHED);
+        if (outcome == Outcome.LIMIT) {
+            for (int i = 0; i < search.courses.size(); i++) {
+                if (search.bestAssignment == null || search.bestAssignment[i] < 0) unscheduled.add(search.courses.get(i));
+            }
+            return failure(kind, unscheduled, List.of("Feasibility is still unknown."), report);
+        }
+        List<String> details = search.explainBest(unscheduled);
         return failure(kind, unscheduled, details, report);
     }
 
     // =========================================================================
     // Search
     // =========================================================================
+
+    private static final class Budget implements BooleanSupplier {
+        private final BooleanSupplier cancelled;
+        private final long start = System.nanoTime();
+        private long nanos = Long.MAX_VALUE;
+        private Outcome stop;
+
+        Budget(SchedulingOptions opts, BooleanSupplier cancelled) {
+            this.cancelled = cancelled;
+            Duration limit = opts.getMaxSearchTime();
+            if (limit != null) {
+                try {
+                    nanos = Math.max(0, limit.toNanos());
+                } catch (ArithmeticException overflow) {
+                    if (limit.isNegative()) nanos = 0;
+                }
+            }
+        }
+
+        public boolean getAsBoolean() {
+            if (stop == null) {
+                if (cancelled != null && cancelled.getAsBoolean()) stop = Outcome.CANCELLED;
+                else if (System.nanoTime() - start >= nanos) stop = Outcome.LIMIT;
+            }
+            return stop != null;
+        }
+
+        SchedulingResult failure() {
+            return SchedulerEngine.failure(stop == Outcome.CANCELLED ? SchedulingResult.FailureKind.CANCELLED
+                    : SchedulingResult.FailureKind.SEARCH_LIMIT_REACHED, List.of(), List.of(), null);
+        }
+    }
 
     private enum Outcome { FOUND, EXHAUSTED, LIMIT, CANCELLED }
 
@@ -613,12 +713,10 @@ public class SchedulerEngine {
         final ExamPeriod period;
         final SchedulingOptions opts;
         final ConflictGraph graph;
-        final BooleanSupplier cancelled;
+        final Budget budget;
         final RoomPreference roomPreference;
         final boolean collectAlternatives;
         final int maxAlternatives;
-        final long startNanos;
-        final long budgetNanos;
         final int maxNodes;
 
         // ---- index structures
@@ -653,26 +751,17 @@ public class SchedulerEngine {
         boolean roomAssignmentLimited = false;
 
         Search(ImportedData data, ExamPeriod period, SchedulingOptions opts, ConflictGraph graph,
-               List<TimeSlot> slots, BooleanSupplier cancelled, boolean collectAlternatives, int maxAlternatives) {
+               List<TimeSlot> slots, Budget budget, boolean collectAlternatives, int maxAlternatives) {
             this.data = data;
             this.period = period;
             this.opts = opts;
             this.graph = graph;
-            this.cancelled = cancelled != null ? cancelled : () -> false;
+            this.budget = budget;
             this.collectAlternatives = collectAlternatives;
             this.maxAlternatives = maxAlternatives;
             OptimizationGoal goal = opts.getGoal();
             RoomPreference pref = goal != null ? goal.roomPreference() : null;
             this.roomPreference = pref != null ? pref : RoomPreference.MIN_WASTE;
-            Duration limit = opts.getMaxSearchTime();
-            long budget;
-            try {
-                budget = limit == null ? Long.MAX_VALUE : Math.max(0, limit.toNanos());
-            } catch (ArithmeticException tooLong) {
-                budget = Long.MAX_VALUE;
-            }
-            this.budgetNanos = budget;
-            this.startNanos = System.nanoTime();
             this.maxNodes = opts.getMaxSearchNodes() <= 0 ? Integer.MAX_VALUE : opts.getMaxSearchNodes();
 
             this.courses = data.courses() == null ? List.of() : new ArrayList<>(data.courses());
@@ -755,11 +844,14 @@ public class SchedulerEngine {
             fullOnDay = new int[n][days];
 
             fitsAlone = new boolean[n];
-            for (int i = 0; i < n; i++) fitsAlone[i] = rooms(List.of(i)).isPresent();
+            for (int i = 0; i < n && !budget.getAsBoolean(); i++) fitsAlone[i] = rooms(List.of(i)).isPresent();
         }
 
         Outcome run() {
-            return search();
+            Outcome outcome = search();
+            if (budget.getAsBoolean()) return budget.stop;
+            // A capped allocation leaves one branch unknown, but other placements may still succeed.
+            return roomAssignmentLimited && outcome == Outcome.EXHAUSTED ? Outcome.LIMIT : outcome;
         }
 
         // ---------------------------------------------------------------------
@@ -775,10 +867,8 @@ public class SchedulerEngine {
             }
 
             nodes++;
-            if (nodes > maxNodes || System.nanoTime() - startNanos > budgetNanos) return Outcome.LIMIT;
-            if (cancelled.getAsBoolean()) return Outcome.CANCELLED;
-            // A06: if a room assignment was capped (not proven impossible), report as limit
-            if (roomAssignmentLimited) return Outcome.LIMIT;
+            if (nodes > maxNodes) return Outcome.LIMIT;
+            if (budget.getAsBoolean()) return budget.stop;
             if (placed > bestPlaced) {
                 bestPlaced = placed;
                 bestAssignment = slotOfCourse.clone();
@@ -802,6 +892,7 @@ public class SchedulerEngine {
             for (int j : chosenOpts) {
                 TimeSlot slot = slots.get(j);
                 Optional<SlotAllocation> alloc = rooms(withCourse(j, chosen));
+                if (budget.getAsBoolean()) return budget.stop;
                 if (alloc.isEmpty()) continue;
                 if (crossCheckPlacements && !constraintChecker.canPlace(course, slot, state, graph)) {
                     throw new IllegalStateException("ConstraintChecker.canPlace rejects " + course.getCourseCode()
@@ -843,6 +934,7 @@ public class SchedulerEngine {
         private int[] options(int i, int bound) {
             List<Integer> list = new ArrayList<>();
             for (int j = 0; j < slots.size(); j++) {
+                if (budget.getAsBoolean()) return new int[0];
                 if (reject(i, j) != null) continue;
                 list.add(j);
                 if (list.size() > bound) return null;
@@ -885,7 +977,7 @@ public class SchedulerEngine {
             // A06: track whether the fallback was capped (not proven impossible)
             boolean[] limitHit = {false};
             Optional<SlotAllocation> result = roomAssigner.assignSlot(cs, data.classrooms(),
-                    opts.isSameBlockAndFloor(), roomPreference, limitHit);
+                    opts.isSameBlockAndFloor(), roomPreference, limitHit, budget);
             if (limitHit[0]) {
                 // Capped attempt: do not cache as "impossible"; signal limit to search()
                 roomAssignmentLimited = true;
@@ -966,7 +1058,7 @@ public class SchedulerEngine {
          * found no combination). Fills {@code unscheduled} and returns the
          * reason lines.
          */
-        List<String> explainBest(List<Course> unscheduled, boolean limitReached) {
+        List<String> explainBest(List<Course> unscheduled) {
             List<String> reasons = new ArrayList<>();
             while (placed > 0) {
                 // undo the current state completely (LIFO order via state.slotOf)
@@ -1013,9 +1105,7 @@ public class SchedulerEngine {
                 if (slots.isEmpty()) {
                     why = "the exam period has no available slots";
                 } else if (free > 0) {
-                    why = limitReached
-                            ? "the search stopped before this course was placed"
-                            : "no combination with the other exams was found";
+                    why = "no combination with the other exams was found";
                 } else {
                     why = describe(top, c) + " (" + topCount + " of " + slots.size() + " slots)";
                     if (blocked > 0) why += "; " + blocked + " configured slots are blocked";
